@@ -45,6 +45,7 @@ class EnvLensServiceProvider extends ServiceProvider
             $this->stringList('envlens.sensitive.keys'),
             $this->stringList('envlens.sensitive.patterns'),
             $this->stringList('envlens.sensitive.except'),
+            (bool) config('envlens.sensitive.detect_values', true),
         ));
         $this->app->singleton(EnvWriter::class, fn (Application $app): EnvWriter => new EnvWriter(
             $app->make(Filesystem::class),

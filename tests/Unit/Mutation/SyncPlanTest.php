@@ -33,6 +33,15 @@ it('never copies sensitive values even when asked', function () {
         ->and($name->value)->toBe('Mine')->and($name->valueCopied)->toBeTrue();
 });
 
+it('never copies a value in a known secret format, whatever the key is called', function () {
+    $token = 'gh'.'p_'.str_repeat('Z9', 18);
+    $source = EnvFile::fromString("DEPLOY_HOOK_VALUE={$token}\n");
+
+    [$add] = synchronizer()->planSync($source, EnvFile::fromString(''), analysisIndex(), ['DEPLOY_HOOK_VALUE'], true)->adds();
+
+    expect($add->value)->toBe('')->and($add->reason)->toBe(ChangeReason::Secret);
+});
+
 it('uses literal defaults only when enabled', function () {
     $source = EnvFile::fromString("DB_PORT=1\nUNKNOWN=2\n");
 

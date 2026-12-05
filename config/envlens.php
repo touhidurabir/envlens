@@ -18,6 +18,10 @@ return [
         'keys' => ['APP_KEY', 'APP_PREVIOUS_KEYS', 'PASSWORD', 'SECRET', 'TOKEN', 'BEARER'],
         'patterns' => ['*_KEY', '*SECRET*', '*PASSWORD*', '*PASSWD*', '*_PASS', '*_PW', '*_PWD', '*_TOKEN', '*_TOKEN_*', '*_PRIVATE*', '*_DSN', '*_CREDENTIALS*', '*_SALT', '*_PASSPHRASE', '*_AUTH', '*_WEBHOOK*', '*APIKEY', '*_KEY_*', '*_BEARER', '*AUTH_HEADER*', '*_CONNECTION_STRING', '*_PAT'],
         'except' => ['*_PUBLIC_KEY', 'VITE_*_KEY', 'AUTH_PASSWORD_*', '*_TOKEN_TABLE', '*_TOKEN_TTL', '*_TOKEN_LIFETIME', '*_TOKEN_PREFIX', '*_KEY_PREFIX'],
+        // Also treat a value as a secret, under any key name, when it has the shape of a well-known one:
+        // a PEM private key, Stripe, GitHub, AWS, Slack, Google, OpenAI, Anthropic, SendGrid, a JWT, or a
+        // connection string with Password= / AccountKey=.
+        'detect_values' => true,
     ],
     'scan' => [
         'config_paths' => ['config'], // relative to the project base path, or absolute

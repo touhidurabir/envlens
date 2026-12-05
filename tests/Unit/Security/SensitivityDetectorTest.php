@@ -108,3 +108,61 @@ it('lets a name listed in keys beat an except glob', function () {
         ->and($detector->isSensitive('PADDLE_PUBLIC_KEY'))->toBeFalse()
         ->and($detector->isSensitive('stripe_public_key'))->toBeTrue();
 });
+
+/**
+ * Format-valid but fake samples, assembled at runtime so secret scanners (and GitHub push
+ * protection) never see a literal token in this file.
+ *
+ * @return array<string, string>
+ */
+function knownSecretSamples(): array
+{
+    $alnum = str_repeat('a1B2', 12);
+
+    return [
+        'pem' => '-----BEGIN RSA '.'PRIVATE KEY-----\nMIIE...',
+        'stripe secret' => 'sk_'.'live_'.substr($alnum, 0, 24),
+        'stripe restricted' => 'rk_'.'test_'.substr($alnum, 0, 24),
+        'stripe webhook' => 'whsec'.'_'.substr($alnum, 0, 32),
+        'github classic' => 'gh'.'p_'.substr($alnum, 0, 36),
+        'github fine-grained' => 'github'.'_pat_'.substr($alnum, 0, 40),
+        'aws access key' => 'AK'.'IA'.str_repeat('Q7', 8),
+        'slack' => 'xo'.'xb-'.'1234567890-abcdefABCDEF',
+        'google' => 'AI'.'za'.substr($alnum, 0, 35),
+        'openai' => 's'.'k-proj-'.substr($alnum, 0, 40),
+        'anthropic' => 's'.'k-ant-api03-'.substr($alnum, 0, 40),
+        'sendgrid' => 'S'.'G.'.substr($alnum, 0, 22).'.'.substr($alnum, 0, 43),
+        'jwt' => 'ey'.'JhbGciOiJIUzI1NiJ9.ey'.'JzdWIiOiIxMjM0NTY3ODkwIn0.'.substr($alnum, 0, 30),
+        'ado connection string' => 'Server=db;Database=app;User Id=sa;Pass'.'word=Pr0d!x9;',
+        'azure storage' => 'DefaultEndpointsProtocol=https;AccountName=acme;Account'.'Key='.substr($alnum, 0, 40).';',
+    ];
+}
+
+it('treats a value in a known secret format as sensitive under any key name', function (string $value) {
+    expect(defaultDetector()->isSensitive('SOME_SETTING', $value))->toBeTrue()
+        ->and(defaultDetector()->isKnownSecret($value))->toBeTrue();
+})->with(knownSecretSamples());
+
+it('does not treat ordinary values as known secrets', function (string $value) {
+    expect(defaultDetector()->isKnownSecret($value))->toBeFalse()
+        ->and(defaultDetector()->isSensitive('SOME_SETTING', $value))->toBeFalse();
+})->with(['production', 'https://example.com', 'desk-1234567890abcdefghijklmnop', 'Server=db;Password=;', 'sk_test_xxx', 'eyJ', '12345']);
+
+it('does not let placeholder words hide a value in a known secret format', function () {
+    $token = 'gh'.'p_abcdef'.str_repeat('Z9', 15);
+
+    expect(defaultDetector()->isPlaceholder($token))->toBeFalse()
+        ->and(defaultDetector()->isPlaceholder('your-api-key'))->toBeTrue()
+        ->and(defaultDetector()->isPlaceholder('sk_'.'live_'.str_repeat('x', 24)))->toBeTrue()
+        ->and(defaultDetector()->isPlaceholder('Server=db;Password=${DB_PASSWORD}'))->toBeTrue();
+});
+
+it('can turn value detection off', function () {
+    $detector = new SensitivityDetector([], [], [], false);
+    $token = 'gh'.'p_abcdef'.str_repeat('Z9', 15);
+
+    expect($detector->isSensitive('SOME_SETTING', $token))->toBeFalse()
+        ->and($detector->isKnownSecret($token))->toBeFalse()
+        ->and($detector->isPlaceholder($token))->toBeTrue()
+        ->and($detector->isSensitive('DB_URL', 'mysql://root:pw@db/app'))->toBeTrue();
+});

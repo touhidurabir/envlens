@@ -15,6 +15,22 @@ final class SensitivityDetector
 
     private const PLACEHOLDER_WORDS = ['password', 'secret', 'replace', 'random', 'example', 'change', 'your', 'placeholder', 'abcdef'];
 
+    /** Values whose shape gives them away as a secret, whatever the key is called. */
+    private const KNOWN_SECRETS = [
+        '/-----BEGIN [A-Z ]*PRIVATE KEY-----/',                                   // PEM private key
+        '/(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/',              // Stripe secret / restricted
+        '/(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{20,}/',                                // Stripe webhook secret
+        '/(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36,}/',                            // GitHub token
+        '/(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{22,}/',                          // GitHub fine-grained token
+        '/(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Z])/',                 // AWS access key id
+        '/(?<![A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}/',                         // Slack token
+        '/(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}/',                                 // Google API key
+        '/(?<![A-Za-z0-9])sk-(?:proj-|ant-[a-z0-9]+-)?[A-Za-z0-9_-]{32,}/',        // OpenAI / Anthropic
+        '/(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/',          // SendGrid
+        '/(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/', // JWT
+        '/(?:^|;)\s*(?:Password|Pwd|AccountKey|SharedAccessKey)\s*=\s*[^;\s]+/i', // ADO / Azure connection string
+    ];
+
     /**
      * @param  list<string>  $keys
      * @param  list<string>  $patterns
@@ -24,16 +40,17 @@ final class SensitivityDetector
         private readonly array $keys,
         private readonly array $patterns,
         private readonly array $except,
+        private readonly bool $detectValues = true,
     ) {}
 
     /**
      * A key is sensitive by name (listed in keys, or matching patterns and not except) or, when the
-     * value is known, because the value is a connection string with credentials (the name
-     * exceptions do not apply to that check).
+     * value is known, because the value is a connection string with credentials or in a known secret
+     * format (the name exceptions do not apply to those checks).
      */
     public function isSensitive(string $key, ?string $value = null): bool
     {
-        if ($value !== null && preg_match(self::CREDENTIAL_URL, $value) === 1) {
+        if ($value !== null && (preg_match(self::CREDENTIAL_URL, $value) === 1 || $this->isKnownSecret($value))) {
             return true;
         }
 
@@ -62,8 +79,29 @@ final class SensitivityDetector
             return true;
         }
 
+        // A real token can contain a filler word (`ghp_abcdef...`); its format outranks the word.
+        if ($this->isKnownSecret($value)) {
+            return false;
+        }
+
         foreach (self::PLACEHOLDER_WORDS as $word) {
             if (str_contains($lower, $word)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** True when the value has the shape of a well-known secret (envlens.sensitive.detect_values). */
+    public function isKnownSecret(string $value): bool
+    {
+        if (! $this->detectValues) {
+            return false;
+        }
+
+        foreach (self::KNOWN_SECRETS as $pattern) {
+            if (preg_match($pattern, $value) === 1) {
                 return true;
             }
         }
