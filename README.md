@@ -284,7 +284,7 @@ Findings, in fix order:
 | `duplicate-key` | warning | Defined twice in the file (the last one wins). |
 | `no-example` | warning | No example file: teammates can't tell which keys to set, and only `envlens.required` marks keys as required. |
 | `example-drift` | warning | In `.env` but not in the example, or in the example but not in `.env` (keys the app reads are reported as `missing-*` instead). |
-| `env-permissions` | warning (not with `--ci`) | Other users on the machine can read or change the env file (any group or other permission bit). Not checked on Windows. |
+| `env-permissions` | warning (not with `--ci`) | Other users on the machine can read or change the env file, or its group can change it. `600`, or `640` for a web server's group, is fine. Not checked on Windows. |
 | `history-incomplete` | warning (only with `--git-history`) | A shallow clone, so the history check saw only part of the history. |
 | `dynamic-key` | warning | A key built at runtime (`env("{$p}_TOKEN")`), which can't be checked statically. |
 | `scan-warning` | warning | A config or code file could not be read or parsed, or no config files were scanned. |
@@ -304,8 +304,8 @@ findings. See [CI setup](#ci-setup). Inside GitHub Actions, `env:audit` also pri
 
 #### Git checks
 
-When the project is a git repository, `env:audit` (with or without `--ci`) asks git about your env files. It only reads:
-`git ls-files`, `git check-ignore` and `git cat-file`, run without a shell. Without git, or outside a repository, these
+When the project is a git repository, `env:audit` (with or without `--ci`) asks git about your env files. It only reads,
+with `git ls-files`, `check-ignore`, `cat-file` and `rev-parse` (plus `log` for `--git-history`), run without a shell. Without git, or outside a repository, these
 checks are skipped.
 
 - **`env-tracked`:** the env file is committed. Run `git rm --cached .env`, add `.env` to `.gitignore`, and rotate every

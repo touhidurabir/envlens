@@ -597,8 +597,9 @@ final class EnvAnalyzer
     /**
      * Frontend keys (VITE_*, MIX_*) that hold a secret: the build copies them into JavaScript anyone
      * can download. A key counts when it is sensitive itself (even empty: it is meant to hold one), or
-     * when its value references a sensitive `${KEY}`. Keys `except` exempts are skipped, so stock
-     * `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"` stays quiet. A key is reported once, from the first file.
+     * when its value references a sensitive `${KEY}`. Keys `except` exempts are skipped unless the value
+     * itself is a secret, so stock `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"` stays quiet but
+     * `VITE_STRIPE_KEY=sk_live_...` does not. A key is reported once, from the first file.
      *
      * @param  list<EnvFile>  $files
      * @return list<Finding>
@@ -610,11 +611,13 @@ final class EnvAnalyzer
 
         foreach ($files as $file) {
             foreach ($file->keys() as $key) {
-                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key) || $this->sensitivity->isExcepted($key)) {
+                $value = (string) $file->get($key);
+
+                // `except` exempts a public key by name (VITE_*_KEY), never a value that is plainly a secret.
+                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key)
+                    || ($this->sensitivity->isExcepted($key) && ! $this->sensitivity->isSecretValue($value))) {
                     continue;
                 }
-
-                $value = (string) $file->get($key);
                 $why = '';
 
                 if (! $this->sensitivity->isSensitive($key, $value)) {
@@ -736,7 +739,8 @@ final class EnvAnalyzer
             $state = match (true) {
                 $current === null => '',
                 $inUse => ' · still in use',
-                $now === null || $now === '' => ' · not in '.$this->label($current).' now',
+                $now === null => ' · not in '.$this->label($current).' now',
+                $now === '' => ' · empty in '.$this->label($current).' now',
                 default => ' · changed since',
             };
 
@@ -767,7 +771,8 @@ final class EnvAnalyzer
     }
 
     /**
-     * An env file the group or other users can read or write (POSIX `mode & 0077`).
+     * An env file other users can access at all, or its group can change (POSIX `mode & 0027`). Group
+     * read (0640) is allowed, for a web server that reads the file through its group.
      *
      * @param  int  $mode  the file's permission bits, e.g. 0644
      * @return list<Finding>
@@ -776,7 +781,7 @@ final class EnvAnalyzer
     {
         $mode &= 0777;
 
-        if (($mode & 0077) === 0) {
+        if (($mode & 0027) === 0) {
             return [];
         }
 

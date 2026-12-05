@@ -38,8 +38,8 @@ it('reports each sensitive key committed in an env file once per path, oldest co
 
 it('says whether a committed value is still the one in use', function () {
     $versions = [version('c1', '2026-01-01T00:00:00+00:00', '.env', 'b1')];
-    $contents = ['b1' => "DB_PASSWORD=still-here-1\nMAIL_PASSWORD=old-mail-1\nREDIS_PASSWORD=gone-1\n"];
-    $current = EnvFile::fromString("DB_PASSWORD=still-here-1\nMAIL_PASSWORD=rotated-2\n", '/app/.env');
+    $contents = ['b1' => "DB_PASSWORD=still-here-1\nMAIL_PASSWORD=old-mail-1\nREDIS_PASSWORD=gone-1\nAPI_SECRET=old-api-1\n"];
+    $current = EnvFile::fromString("DB_PASSWORD=still-here-1\nMAIL_PASSWORD=rotated-2\nAPI_SECRET=\n", '/app/.env');
 
     $found = analyzer()->history($versions, $contents, $current);
 
@@ -47,7 +47,8 @@ it('says whether a committed value is still the one in use', function () {
         ->and($found[0]->hint)->toContain('Rotate DB_PASSWORD now')
         ->and($found[1]->detail)->toBe('.env since c1000000 2026-01-01 · changed since')
         ->and($found[1]->hint)->toContain('was revoked')
-        ->and($found[2]->detail)->toBe('.env since c1000000 2026-01-01 · not in .env now');
+        ->and($found[2]->detail)->toBe('.env since c1000000 2026-01-01 · not in .env now')
+        ->and($found[3]->detail)->toBe('.env since c1000000 2026-01-01 · empty in .env now');
 });
 
 it('skips filler, empty values, non-sensitive keys and allowed keys', function () {

@@ -50,7 +50,7 @@ final class SensitivityDetector
      */
     public function isSensitive(string $key, ?string $value = null): bool
     {
-        if ($value !== null && (preg_match(self::CREDENTIAL_URL, $value) === 1 || $this->isKnownSecret($value))) {
+        if ($value !== null && $this->isSecretValue($value)) {
             return true;
         }
 
@@ -87,6 +87,12 @@ final class SensitivityDetector
         }
 
         return false;
+    }
+
+    /** True when the value alone gives it away: a connection string with credentials, or a known secret format. */
+    public function isSecretValue(string $value): bool
+    {
+        return preg_match(self::CREDENTIAL_URL, $value) === 1 || $this->isKnownSecret($value);
     }
 
     /** True when `except` exempts the key by name (a name listed in `keys` is never exempt). */

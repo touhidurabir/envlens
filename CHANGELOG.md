@@ -21,7 +21,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 - `example-matches-env` (warning, not with `--ci`): a sensitive key with the same value in `.env` and the example.
 - `secret-in-frontend` (error): a `VITE_*` or `MIX_*` key that is sensitive or references a sensitive `${KEY}`. The
   globs are in the new `sensitive.frontend` config key.
-- `env-permissions` (warning, not with `--ci`, not on Windows): an env file other users can read or change.
+- `env-permissions` (warning, not with `--ci`, not on Windows): an env file other users can read or change, or its group
+  can change. `600` and `640` pass.
 - Known secret formats are recognised by value under any key name: PEM private keys, Stripe, GitHub, AWS, Slack, Google,
   OpenAI, Anthropic, SendGrid, JWTs, and connection strings with `Password=` or `AccountKey=`. Such values are masked,
   never copied by `env:sync` or `env:generate --with-values`, and reported by `example-secret`. Turn it off with the new

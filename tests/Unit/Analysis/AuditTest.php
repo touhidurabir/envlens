@@ -244,3 +244,12 @@ it('flags secrets in frontend keys of the example file in the CI contract', func
 
     expect($found)->toHaveCount(1)->and($found[0]->severity())->toBe(Severity::Error);
 });
+
+it('flags a known secret format in an excepted frontend key', function () {
+    $analyzer = new EnvAnalyzer(new SensitivityDetector([], ['*_KEY'], ['VITE_*_KEY']), [], [], frontend: ['VITE_*']);
+    $env = EnvFile::fromString('VITE_STRIPE_KEY=sk_'.'live_'.str_repeat('a1B2', 6)."\nVITE_PUSHER_APP_KEY=abc123\n");
+
+    $found = findingsOf($analyzer->audit($env, null, analysisIndex()), FindingCode::SecretInFrontend);
+
+    expect(array_map(fn (Finding $f) => $f->key, $found))->toBe(['VITE_STRIPE_KEY']);
+});

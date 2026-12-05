@@ -227,10 +227,20 @@ it('warns when other users can read the env file', function () {
         ->and($found[0]['detail'])->toBe('mode 0644')
         ->and($found[0]['hint'])->toContain('chmod 600 .env');
 
-    chmod($path.'/.env', 0600);
-    Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+    // The hint's alternatives must clear the warning: 600, or 640 for a web server's group.
+    foreach ([0600, 0640] as $mode) {
+        chmod($path.'/.env', $mode);
+        Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
 
-    expect(Artisan::output())->not->toContain('env-permissions');
+        expect(Artisan::output())->not->toContain('env-permissions');
+    }
+
+    foreach ([0660, 0604] as $mode) {
+        chmod($path.'/.env', $mode);
+        Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+
+        expect(Artisan::output())->toContain('env-permissions');
+    }
 })->skip(! posixPermissions(), 'POSIX file modes only');
 
 it('does not check permissions in --ci, which reads no env file', function () {
