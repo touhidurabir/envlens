@@ -26,12 +26,14 @@ enum FindingCode: string
     case ExampleMatchesEnv = 'example-matches-env';
     case SecretInFrontend = 'secret-in-frontend';
     case EnvPermissions = 'env-permissions';
+    case HistorySecret = 'history-secret';
+    case HistoryIncomplete = 'history-incomplete';
 
     public function severity(): Severity
     {
         return match ($this) {
             self::EnvTracked, self::EnvNotIgnored, self::SecretInFrontend, self::EnvOutsideConfig, self::MissingRequired, self::Syntax, self::UndeclaredKey => Severity::Error,
-            self::EmptyValue, self::DynamicKey, self::DuplicateKey, self::NoExample, self::ExampleDrift, self::ScanWarning, self::ExampleSecret, self::ExampleMatchesEnv, self::EnvPermissions => Severity::Warning,
+            self::EmptyValue, self::DynamicKey, self::DuplicateKey, self::NoExample, self::ExampleDrift, self::ScanWarning, self::ExampleSecret, self::ExampleMatchesEnv, self::EnvPermissions, self::HistorySecret, self::HistoryIncomplete => Severity::Warning,
             self::UnusedKey, self::MissingWithDefault, self::MissingOptional, self::StaleBaseline => Severity::Info,
         };
     }
@@ -45,20 +47,22 @@ enum FindingCode: string
             self::ExampleSecret => 2,
             self::SecretInFrontend => 3,
             self::ExampleMatchesEnv => 4,
-            self::Syntax => 5,
-            self::MissingRequired, self::UndeclaredKey => 6,
-            self::EmptyValue => 7,
-            self::EnvOutsideConfig => 8,
-            self::DuplicateKey => 9,
-            self::NoExample => 10,
-            self::ExampleDrift => 11,
-            self::EnvPermissions => 12,
-            self::DynamicKey => 13,
-            self::ScanWarning => 14,
-            self::UnusedKey => 15,
-            self::MissingOptional => 16,
-            self::MissingWithDefault => 17,
-            self::StaleBaseline => 18,
+            self::HistorySecret => 5,
+            self::Syntax => 6,
+            self::MissingRequired, self::UndeclaredKey => 7,
+            self::EmptyValue => 8,
+            self::EnvOutsideConfig => 9,
+            self::DuplicateKey => 10,
+            self::NoExample => 11,
+            self::ExampleDrift => 12,
+            self::EnvPermissions => 13,
+            self::HistoryIncomplete => 14,
+            self::DynamicKey => 15,
+            self::ScanWarning => 16,
+            self::UnusedKey => 17,
+            self::MissingOptional => 18,
+            self::MissingWithDefault => 19,
+            self::StaleBaseline => 20,
         };
     }
 
@@ -80,6 +84,8 @@ enum FindingCode: string
             self::NoExample => 'no example file tells teammates which keys to set',
             self::ExampleDrift => 'in the env file or the example file, but not both',
             self::EnvPermissions => 'other users on this machine can read or change the env file',
+            self::HistorySecret => 'a sensitive value was committed in an env file at some point in git history',
+            self::HistoryIncomplete => 'a shallow clone: --git-history saw only part of the history',
             self::DynamicKey => 'env() with a key built at runtime, which cannot be checked statically',
             self::ScanWarning => 'a PHP file could not be scanned',
             self::UnusedKey => 'defined, but nothing reads it',

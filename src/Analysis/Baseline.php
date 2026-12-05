@@ -10,7 +10,8 @@ use Touhidurabir\EnvLens\Exceptions\InvalidBaseline;
 /**
  * Findings a team has accepted for now, so env:audit --ci blocks only new ones. Entries hold a code,
  * a key and (for env() calls) a file: no line numbers, so moving code does not invalidate them, and
- * never a value. Secrets, syntax errors and scan failures can never be accepted.
+ * never a value. Secrets in current files, syntax errors and scan failures can never be accepted;
+ * a secret in git history can, because history cannot be changed without rewriting it.
  */
 final class Baseline
 {
@@ -23,7 +24,7 @@ final class Baseline
 
     public static function accepts(FindingCode $code): bool
     {
-        return $code === FindingCode::UndeclaredKey || $code === FindingCode::EnvOutsideConfig;
+        return $code === FindingCode::UndeclaredKey || $code === FindingCode::EnvOutsideConfig || $code === FindingCode::HistorySecret;
     }
 
     /**
@@ -148,7 +149,7 @@ final class Baseline
     {
         $entry = ['code' => $finding->code->value, 'key' => $finding->key];
 
-        if ($finding->code === FindingCode::EnvOutsideConfig && $finding->file !== null) {
+        if (in_array($finding->code, [FindingCode::EnvOutsideConfig, FindingCode::HistorySecret], true) && $finding->file !== null) {
             $entry['file'] = str_replace('\\', '/', $finding->file);
         }
 

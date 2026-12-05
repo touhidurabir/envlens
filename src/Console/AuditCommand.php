@@ -33,6 +33,7 @@ final class AuditCommand extends EnvLensCommand
         {--fail-on=error : Exit 1 at this severity or worse (error|warning|info|none)}
         {--ci : Check config and code against the example file alone; needs no .env}
         {--update-baseline : With --ci, accept current findings in envlens-baseline.json so only new ones block}
+        {--git-history : Also look for secrets in every version of every env file in git history (all refs and the reflog); slower}
         {--json : Output JSON}
         {--path= : Project base path}';
 
@@ -59,6 +60,10 @@ final class AuditCommand extends EnvLensCommand
             return 2;
         }
 
+        if (! $this->canReadHistory()) {
+            return 2;
+        }
+
         $file = $this->envFile($this->stringOption('file', $this->sourceName()));
         $exampleName = $this->stringOption('example', $this->exampleName());
         // A file you named has to exist; the default example file is allowed not to, and is reported.
@@ -69,6 +74,7 @@ final class AuditCommand extends EnvLensCommand
         $report = $this->lens()->analyzer()->audit($file, $exampleFile, $this->index(false), basename($exampleName));
         $report = $this->withGit($report, $file, $example, null);
         $report = $this->withPermissions($report, $file);
+        $report = $this->withHistory($report, $file);
         $exit = $level !== null && $report->has($level) ? 1 : 0;
 
         if ($this->wantsJson()) {
@@ -90,6 +96,10 @@ final class AuditCommand extends EnvLensCommand
             return 2;
         }
 
+        if (! $this->canReadHistory()) {
+            return 2;
+        }
+
         $example = $this->envFile($this->stringOption('example', $this->exampleName()));
         $index = $this->index(false);
 
@@ -101,6 +111,8 @@ final class AuditCommand extends EnvLensCommand
 
         $report = $this->lens()->analyzer()->contract($example, $index);
         $report = $this->withGit($report, $this->envFile($this->sourceName(), false), $example, Severity::Error);
+        // --ci reads no real env file, so history findings cannot say whether a value is still in use.
+        $report = $this->withHistory($report, null);
         $baselinePath = $this->basePath().'/'.Baseline::FILE;
 
         if ($this->option('update-baseline')) {
@@ -163,6 +175,41 @@ final class AuditCommand extends EnvLensCommand
         foreach ($git->read($base, array_map(static fn (string $p): string => ':'.$p, $others)) as $spec => $contents) {
             $other = EnvFile::fromString($contents, $base.'/'.substr($spec, 1));
             array_push($findings, ...$analyzer->secretsIn($other, $secretSeverity));
+        }
+
+        return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
+    }
+
+    /** --git-history was asked for explicitly, so it must not pass silently without a repository. */
+    private function canReadHistory(): bool
+    {
+        if (! $this->option('git-history') || $this->laravel->make(Git::class)->isRepository($this->basePath())) {
+            return true;
+        }
+
+        $this->error('--git-history needs a git repository and git on the PATH.');
+
+        return false;
+    }
+
+    /**
+     * With --git-history, adds a history-secret for every sensitive value ever committed in an env file,
+     * and history-incomplete on a shallow clone. Reads the history once and every blob in one call.
+     */
+    private function withHistory(AuditReport $report, ?EnvFile $current): AuditReport
+    {
+        if (! $this->option('git-history')) {
+            return $report;
+        }
+
+        $git = $this->laravel->make(Git::class);
+        $base = $this->basePath();
+        $versions = $git->history($base) ?? [];
+        $blobs = array_values(array_unique(array_column($versions, 'blob')));
+        $findings = $this->lens()->analyzer()->history($versions, $git->read($base, $blobs), $current);
+
+        if ($git->isShallow($base)) {
+            $findings[] = $this->lens()->analyzer()->historyIncomplete();
         }
 
         return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
@@ -435,6 +482,8 @@ final class AuditCommand extends EnvLensCommand
                 : "Remove {$count} duplicated keys in {$label} ({$keys}; the last one wins).",
             FindingCode::NoExample => "Create an example file ({$findings[0]->detail}): <fg=cyan>php artisan env:generate</>.",
             FindingCode::EnvPermissions => "Make {$label} private: <fg=cyan>chmod 600 {$label}</> ({$findings[0]->detail} lets other users on this machine read it).",
+            FindingCode::HistorySecret => "Rotate {$count} ".$this->plural($count, 'secret')." found in git history ({$keys}): deleting the commits does not un-publish them.",
+            FindingCode::HistoryIncomplete => 'Fetch the full history (fetch-depth: 0) so --git-history can see every commit.',
             FindingCode::DynamicKey => "Review {$count} dynamic env() ".$this->plural($count, 'key').' ('.$this->names(array_map(static fn (Finding $f): string => $f->file.':'.$f->line, $findings)).'): EnvLens cannot check '.($count === 1 ? 'it' : 'them').'.',
             FindingCode::ScanWarning => "Fix {$count} ".$this->plural($count, 'file').' EnvLens could not scan.',
             FindingCode::UnusedKey => "Remove {$count} unused ".$this->plural($count, 'key')." ({$keys}): <fg=cyan>php artisan env:cleanup --unused</>.",

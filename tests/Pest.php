@@ -104,14 +104,14 @@ afterEach(function (): void {
 });
 
 /**
- * A copy of the `basic` fixture (removed after the test) made a git repository with a local identity
+ * A copy of a fixture project (removed after the test) made a git repository with a local identity
  * and no signing, plus $files (relative path => contents). Nothing is committed.
  *
  * @param  array<string, string>  $files
  */
-function gitRepo(array $files = []): string
+function gitRepo(array $files = [], string $fixture = 'basic'): string
 {
-    $dir = fixtureProject('basic');
+    $dir = fixtureProject($fixture);
 
     foreach ($files as $path => $contents) {
         @mkdir(dirname($dir.'/'.$path), 0777, true);

@@ -689,6 +689,83 @@ final class EnvAnalyzer
     }
 
     /**
+     * Sensitive keys with a real-looking value in any version of an env file in git history, one finding
+     * per path and key, in order of first appearance. With the current env file, each says whether a
+     * committed value is still the one in use. Values are compared in memory and never kept in a finding.
+     *
+     * @param  list<array{commit: string, date: string, path: string, blob: string}>  $versions  newest first
+     * @param  array<string, string>  $contents  blob => contents; versions without contents are skipped
+     * @return list<Finding>
+     */
+    public function history(array $versions, array $contents, ?EnvFile $current): array
+    {
+        /** @var array<string, array{path: string, key: string, commit: string, date: string, values: array<string, true>}> $seen */
+        $seen = [];
+
+        foreach (array_reverse($versions) as $version) {
+            if (! isset($contents[$version['blob']])) {
+                continue;
+            }
+
+            foreach (EnvFile::fromString($contents[$version['blob']])->assignments() as $line) {
+                $key = (string) $line->key;
+                $value = (string) $line->value;
+
+                if ($value === ''
+                    || ! $this->sensitivity->isSensitive($key, $value)
+                    || $this->sensitivity->isPlaceholder($value)
+                    || Glob::matchesAny($this->allowValues, $key)) {
+                    continue;
+                }
+
+                $id = $version['path']."\0".$key;
+                $seen[$id] ??= ['path' => $version['path'], 'key' => $key, 'commit' => $version['commit'], 'date' => $version['date'], 'values' => []];
+                $seen[$id]['values'][hash('sha256', $value)] = true;
+            }
+        }
+
+        $findings = [];
+
+        foreach ($seen as $leak) {
+            $key = $leak['key'];
+            $count = count($leak['values']);
+            $commit = substr($leak['commit'], 0, 8);
+            $date = substr($leak['date'], 0, 10);
+            $now = $current?->get($key);
+            $inUse = $now !== null && $now !== '' && isset($leak['values'][hash('sha256', $now)]);
+            $state = match (true) {
+                $current === null => '',
+                $inUse => ', still in use',
+                default => ', changed since',
+            };
+
+            $findings[] = new Finding(
+                FindingCode::HistorySecret,
+                "{$key} was committed in {$leak['path']}: {$count} ".($count === 1 ? 'value' : 'values').", first in {$commit} on {$date}",
+                $key,
+                $leak['path'],
+                null,
+                "{$leak['path']} since {$commit} {$date}{$state}",
+                $inUse
+                    ? "Rotate {$key} now: the value in use today is in git history, and deleting the commit does not un-publish it."
+                    : "Make sure every committed {$key} was revoked: it stays in git history, and deleting the commit does not un-publish it.",
+            );
+        }
+
+        return $findings;
+    }
+
+    /** A shallow clone holds only part of the history, so --git-history cannot vouch for the rest. */
+    public function historyIncomplete(): Finding
+    {
+        return new Finding(
+            FindingCode::HistoryIncomplete,
+            'This is a shallow clone, so --git-history saw only part of the history',
+            hint: 'Fetch the full history (actions/checkout: fetch-depth: 0, or git fetch --unshallow) and run it again.',
+        );
+    }
+
+    /**
      * An env file the group or other users can read or write (POSIX `mode & 0077`).
      *
      * @param  int  $mode  the file's permission bits, e.g. 0644
