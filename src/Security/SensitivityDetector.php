@@ -27,9 +27,9 @@ final class SensitivityDetector
     ) {}
 
     /**
-     * A key is sensitive by name (keys/patterns minus except) or, when the value is known,
-     * because the value is a connection string with credentials (the name exceptions do not
-     * apply to that check).
+     * A key is sensitive by name (listed in keys, or matching patterns and not except) or, when the
+     * value is known, because the value is a connection string with credentials (the name
+     * exceptions do not apply to that check).
      */
     public function isSensitive(string $key, ?string $value = null): bool
     {
@@ -37,11 +37,12 @@ final class SensitivityDetector
             return true;
         }
 
-        if (Glob::matchesAny($this->except, $key)) {
-            return false;
+        // A name the user listed on purpose wins over a broad exception such as *_PUBLIC_KEY.
+        if (Glob::matchesAny($this->keys, $key)) {
+            return true;
         }
 
-        return Glob::matchesAny($this->keys, $key) || Glob::matchesAny($this->patterns, $key);
+        return ! Glob::matchesAny($this->except, $key) && Glob::matchesAny($this->patterns, $key);
     }
 
     /**

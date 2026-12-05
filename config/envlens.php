@@ -11,10 +11,13 @@ return [
     // when config reads them with no default. Listed by default: stock Laravel reads these two for
     // optional mail providers. envlens.required beats this list.
     'optional' => ['POSTMARK_API_KEY', 'RESEND_API_KEY'],
+    // Which keys hold secrets: their values are masked everywhere, never copied into the example file, and
+    // reported when a real-looking value is committed. A key is sensitive when it is listed in `keys`
+    // (exact names or globs, which beat `except`), or matches `patterns` and not `except`.
     'sensitive' => [
-        'keys' => ['APP_KEY', 'PASSWORD', 'SECRET', 'TOKEN', 'BEARER'],
-        'patterns' => ['*_KEY', '*_SECRET', '*_SECRET_*', '*_PASSWORD', '*_PASS', '*_TOKEN', '*_PRIVATE*', '*_DSN', '*_CREDENTIALS*', '*_SALT', '*_PASSPHRASE', '*_PWD', '*_AUTH', '*_WEBHOOK*', '*_PASSWD', '*APIKEY', '*_PASSWORD_*', '*_TOKEN_*', '*_KEY_*', '*_BEARER', '*AUTH_HEADER*'],
-        'except' => ['*_PUBLIC_KEY', 'VITE_*_KEY', 'AUTH_PASSWORD_*', '*_TOKEN_TABLE', '*_TOKEN_TTL', '*_TOKEN_LIFETIME', '*_KEY_PREFIX'],
+        'keys' => ['APP_KEY', 'APP_PREVIOUS_KEYS', 'PASSWORD', 'SECRET', 'TOKEN', 'BEARER'],
+        'patterns' => ['*_KEY', '*SECRET*', '*PASSWORD*', '*PASSWD*', '*_PASS', '*_PW', '*_PWD', '*_TOKEN', '*_TOKEN_*', '*_PRIVATE*', '*_DSN', '*_CREDENTIALS*', '*_SALT', '*_PASSPHRASE', '*_AUTH', '*_WEBHOOK*', '*APIKEY', '*_KEY_*', '*_BEARER', '*AUTH_HEADER*', '*_CONNECTION_STRING', '*_PAT'],
+        'except' => ['*_PUBLIC_KEY', 'VITE_*_KEY', 'AUTH_PASSWORD_*', '*_TOKEN_TABLE', '*_TOKEN_TTL', '*_TOKEN_LIFETIME', '*_TOKEN_PREFIX', '*_KEY_PREFIX'],
     ],
     'scan' => [
         'config_paths' => ['config'], // relative to the project base path, or absolute

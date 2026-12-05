@@ -89,3 +89,22 @@ it('does not flag stock Laravel settings that only look like secrets', function 
 })->with([
     'AUTH_PASSWORD_BROKER', 'AUTH_PASSWORD_RESET_TOKEN_TABLE', 'AUTH_PASSWORD_TIMEOUT', 'SANCTUM_TOKEN_TTL', 'JWT_TOKEN_LIFETIME', 'CACHE_KEY_PREFIX', 'SESSION_DRIVER',
 ]);
+
+it('flags glued and newer secret names with the 1.2 defaults', function (string $key) {
+    expect(defaultDetector()->isSensitive($key))->toBeTrue();
+})->with([
+    'DBPASSWORD', 'SECRETKEY', 'OAUTH_CLIENTSECRET', 'MAILPASSWORD', 'APP_PREVIOUS_KEYS', 'AZURE_STORAGE_CONNECTION_STRING',
+    'DB_CONNECTION_STRING', 'GH_PAT', 'ADMIN_PW', 'SMTP_PASSWD_2',
+]);
+
+it('does not flag token prefixes', function () {
+    expect(defaultDetector()->isSensitive('SANCTUM_TOKEN_PREFIX'))->toBeFalse();
+});
+
+it('lets a name listed in keys beat an except glob', function () {
+    $detector = new SensitivityDetector(['STRIPE_PUBLIC_KEY'], ['*_KEY'], ['*_PUBLIC_KEY']);
+
+    expect($detector->isSensitive('STRIPE_PUBLIC_KEY'))->toBeTrue()
+        ->and($detector->isSensitive('PADDLE_PUBLIC_KEY'))->toBeFalse()
+        ->and($detector->isSensitive('stripe_public_key'))->toBeTrue();
+});
