@@ -117,7 +117,7 @@ it('checks the right files when the app is a subdirectory of the repository', fu
 
     expect(findingsCoded($data, 'env-tracked'))->toHaveCount(1)
         ->and(array_column($secrets, 'detail'))->toBe(['.env.production:1'])
-        ->and($secrets[0]['file'])->toBe($app.'/.env.production');
+        ->and($secrets[0]['file'])->toBe(realpath($app).'/.env.production');
 });
 
 it('does not check committed test env files that ci.allow_files lists', function () {
