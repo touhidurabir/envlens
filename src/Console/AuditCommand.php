@@ -404,6 +404,7 @@ final class AuditCommand extends EnvLensCommand
             FindingCode::UndeclaredKey => $count === 1
                 ? "Add {$findings[0]->key} to the example file: config reads it with no default ({$findings[0]->detail})."
                 : "Add {$count} keys to the example file ({$keys}): config reads them with no default.",
+            FindingCode::ExampleMatchesEnv => "Check {$count} sensitive ".$this->plural($count, 'key')." with the same value in {$label} and the example file ({$keys}): blank a real secret in the example and rotate it, or set a real value in {$label}.",
             FindingCode::Syntax => "Fix {$count} syntax ".$this->plural($count, 'error')." in {$label} (".$this->names(array_map(static fn (Finding $f): string => 'line '.$f->line, $findings)).').',
             FindingCode::MissingRequired => $count === 1
                 ? "Add {$findings[0]->key} to {$label}: required by {$findings[0]->detail}, no default."

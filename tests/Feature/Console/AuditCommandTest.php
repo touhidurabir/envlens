@@ -200,3 +200,16 @@ it('exits 2 when a named example file does not exist, but only warns about the d
     unlink($path.'/.env.example');
     expect(audit(['--path' => $path, '--fail-on' => 'none']))->toContain('no-example');
 });
+
+it('warns when a sensitive value in .env was copied into the example, without printing it', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "\nMAIL_PASSWORD=MyPasswordProd2024!\n", FILE_APPEND);
+    file_put_contents($path.'/.env.example', "\nMAIL_PASSWORD=MyPasswordProd2024!\n", FILE_APPEND);
+
+    $output = audit(['--path' => $path, '--fail-on' => 'none']);
+
+    expect($output)->toMatch('/WARN\s+example-matches-env \(1\)/')
+        ->toContain('Check 1 sensitive key with the same value in .env and the example file (MAIL_PASSWORD)')
+        ->toMatch('/example-matches-env\s+a sensitive key has the same value/')
+        ->not->toContain('MyPasswordProd2024');
+});

@@ -174,3 +174,44 @@ it('does not call a key read directly unused, and finds no fault with how it is 
     expect(findingsOf($report, FindingCode::UnusedKey))->toBe([])
         ->and(findingsOf($report, FindingCode::EnvOutsideConfig))->toBe([]);
 });
+
+it('flags a sensitive key with the same value in the env file and the example file', function () {
+    $env = EnvFile::fromString("DB_PASSWORD=MyPasswordProd2024!\nAPP_NAME=Shop\nSTRIPE_SECRET=your-stripe-secret\n", '/app/.env');
+    $example = EnvFile::fromString("DB_PASSWORD=MyPasswordProd2024!\nAPP_NAME=Shop\nSTRIPE_SECRET=your-stripe-secret\n", '/app/.env.example');
+
+    $found = findingsOf(analyzer()->audit($env, $example, analysisIndex()), FindingCode::ExampleMatchesEnv);
+
+    expect(array_map(fn (Finding $f) => $f->key, $found))->toBe(['DB_PASSWORD', 'STRIPE_SECRET'])
+        ->and($found[0]->severity())->toBe(Severity::Warning)
+        ->and($found[0]->file)->toBe('/app/.env.example')
+        ->and($found[0]->line)->toBe(1)
+        ->and($found[0]->message)->toContain('same value in .env and .env.example')
+        ->and(json_encode($found))->not->toContain('MyPasswordProd2024');
+});
+
+it('does not flag matching filler, references, empty values or allowed keys', function () {
+    $lines = "DB_PASSWORD=password\nREDIS_PASSWORD=null\nMAIL_PASSWORD=\nAWS_SECRET=\${OTHER}\nPUSHER_SECRET=<secret>\nAPP_SECRET=allowed-on-purpose\n";
+    $env = EnvFile::fromString($lines);
+    $example = EnvFile::fromString($lines, '/app/.env.example');
+
+    $report = analyzer(allowValues: ['APP_SECRET'])->audit($env, $example, analysisIndex());
+
+    expect(findingsOf($report, FindingCode::ExampleMatchesEnv))->toBe([]);
+});
+
+it('does not report a key twice when example-secret already reports it', function () {
+    $env = EnvFile::fromString("DB_PASSWORD=hunter2prod\n");
+    $example = EnvFile::fromString("DB_PASSWORD=hunter2prod\n", '/app/.env.example');
+
+    $report = analyzer()->audit($env, $example, analysisIndex());
+
+    expect(findingsOf($report, FindingCode::ExampleSecret))->toHaveCount(1)
+        ->and(findingsOf($report, FindingCode::ExampleMatchesEnv))->toBe([]);
+});
+
+it('does not flag different values or non-sensitive keys', function () {
+    $env = EnvFile::fromString("DB_PASSWORD=your-local-one\nAPP_NAME=Shop\n");
+    $example = EnvFile::fromString("DB_PASSWORD=your-password-here\nAPP_NAME=Shop\n", '/app/.env.example');
+
+    expect(findingsOf(analyzer()->audit($env, $example, analysisIndex()), FindingCode::ExampleMatchesEnv))->toBe([]);
+});

@@ -23,12 +23,13 @@ enum FindingCode: string
     case StaleBaseline = 'stale-baseline';
     case EnvTracked = 'env-tracked';
     case EnvNotIgnored = 'env-not-ignored';
+    case ExampleMatchesEnv = 'example-matches-env';
 
     public function severity(): Severity
     {
         return match ($this) {
             self::EnvTracked, self::EnvNotIgnored, self::EnvOutsideConfig, self::MissingRequired, self::Syntax, self::UndeclaredKey => Severity::Error,
-            self::EmptyValue, self::DynamicKey, self::DuplicateKey, self::NoExample, self::ExampleDrift, self::ScanWarning, self::ExampleSecret => Severity::Warning,
+            self::EmptyValue, self::DynamicKey, self::DuplicateKey, self::NoExample, self::ExampleDrift, self::ScanWarning, self::ExampleSecret, self::ExampleMatchesEnv => Severity::Warning,
             self::UnusedKey, self::MissingWithDefault, self::MissingOptional, self::StaleBaseline => Severity::Info,
         };
     }
@@ -40,19 +41,20 @@ enum FindingCode: string
             self::EnvTracked => 0,
             self::EnvNotIgnored => 1,
             self::ExampleSecret => 2,
-            self::Syntax => 3,
-            self::MissingRequired, self::UndeclaredKey => 4,
-            self::EmptyValue => 5,
-            self::EnvOutsideConfig => 6,
-            self::DuplicateKey => 7,
-            self::NoExample => 8,
-            self::ExampleDrift => 9,
-            self::DynamicKey => 10,
-            self::ScanWarning => 11,
-            self::UnusedKey => 12,
-            self::MissingOptional => 13,
-            self::MissingWithDefault => 14,
-            self::StaleBaseline => 15,
+            self::ExampleMatchesEnv => 3,
+            self::Syntax => 4,
+            self::MissingRequired, self::UndeclaredKey => 5,
+            self::EmptyValue => 6,
+            self::EnvOutsideConfig => 7,
+            self::DuplicateKey => 8,
+            self::NoExample => 9,
+            self::ExampleDrift => 10,
+            self::DynamicKey => 11,
+            self::ScanWarning => 12,
+            self::UnusedKey => 13,
+            self::MissingOptional => 14,
+            self::MissingWithDefault => 15,
+            self::StaleBaseline => 16,
         };
     }
 
@@ -63,6 +65,7 @@ enum FindingCode: string
             self::EnvTracked => 'git tracks the env file, so every secret in it is committed',
             self::EnvNotIgnored => 'git does not ignore the env file, so one git add can commit every secret in it',
             self::ExampleSecret => 'a sensitive key has a real-looking value in a committed file (the example, or another tracked env file)',
+            self::ExampleMatchesEnv => 'a sensitive key has the same value in the env file and the example file: a copied secret, or filler never replaced',
             self::Syntax => 'a line in the env file could not be parsed',
             self::UndeclaredKey => 'config reads it with no default, but the example file does not list it',
             self::MissingRequired => 'config reads it with no default, it is declared required, and the file lacks it',

@@ -69,15 +69,11 @@ final class SensitivityDetector
      */
     public function isPlaceholder(string $value): bool
     {
+        if ($this->isFiller($value)) {
+            return true;
+        }
+
         $lower = strtolower(trim($value));
-
-        if (in_array($lower, self::PLACEHOLDERS, true) || str_contains($value, '${')) {
-            return true;
-        }
-
-        if (preg_match('/^(<.*>|\{.*\}|[.*\-_]{3,})$/', $lower) === 1 || str_contains($lower, 'xxx')) {
-            return true;
-        }
 
         // A real token can contain a filler word (`ghp_abcdef...`); its format outranks the word.
         if ($this->isKnownSecret($value)) {
@@ -91,6 +87,22 @@ final class SensitivityDetector
         }
 
         return false;
+    }
+
+    /**
+     * The narrow form of isPlaceholder(): a whole-value keyword (`null`, `password`, `sail`), a `${VAR}`
+     * reference, or filler such as `<token>` or `xxxx`. A value that merely contains a filler word does
+     * not count, so `your-api-key` is not filler here.
+     */
+    public function isFiller(string $value): bool
+    {
+        $lower = strtolower(trim($value));
+
+        if (in_array($lower, [...self::PLACEHOLDERS, ...self::PLACEHOLDER_WORDS], true) || str_contains($value, '${')) {
+            return true;
+        }
+
+        return preg_match('/^(<.*>|\{.*\}|[.*\-_]{3,})$/', $lower) === 1 || str_contains($lower, 'xxx');
     }
 
     /** True when the value has the shape of a well-known secret (envlens.sensitive.detect_values). */

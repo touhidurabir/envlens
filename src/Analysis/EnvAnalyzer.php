@@ -210,7 +210,8 @@ final class EnvAnalyzer
         }
 
         if ($example !== null) {
-            array_push($findings, ...$this->secretsIn($example));
+            $secrets = $this->secretsIn($example);
+            array_push($findings, ...$secrets, ...$this->matchingSecrets($file, $example, $secrets));
         }
 
         foreach ($index->warnings() as $warning) {
@@ -587,6 +588,49 @@ final class EnvAnalyzer
         ksort($byFile);
 
         return $byFile;
+    }
+
+    /**
+     * Sensitive keys whose example value equals the env file's value. That catches a real secret
+     * copied into the example even when it looks like filler (`MyPasswordProd2024!` contains a filler
+     * word), and an env file still holding the example's filler. Whole-value filler (`password`,
+     * `null`, `${VAR}`) is skipped, and so are keys example-secret already reports.
+     *
+     * @param  list<Finding>  $secrets  the example-secret findings for the example file
+     * @return list<Finding>
+     */
+    private function matchingSecrets(EnvFile $file, EnvFile $example, array $secrets): array
+    {
+        $reported = array_map(static fn (Finding $f): ?string => $f->key, $secrets);
+        $label = $this->label($file);
+        $exampleLabel = $this->label($example);
+        $findings = [];
+
+        foreach ($example->keys() as $key) {
+            $value = (string) $example->get($key);
+
+            if ($value === ''
+                || $value !== $file->get($key)
+                || in_array($key, $reported, true)
+                || ! $this->sensitivity->isSensitive($key, $value)
+                || $this->sensitivity->isFiller($value)
+                || Glob::matchesAny($this->allowValues, $key)) {
+                continue;
+            }
+
+            $line = $this->firstLine($example, $key);
+            $findings[] = new Finding(
+                FindingCode::ExampleMatchesEnv,
+                "{$key} has the same value in {$label} and {$exampleLabel}",
+                $key,
+                $example->path(),
+                $line,
+                "{$exampleLabel}:{$line}",
+                "If it is a real secret, blank it in {$exampleLabel} and rotate it. If it is filler, set a real value in {$label}.",
+            );
+        }
+
+        return $findings;
     }
 
     /**
