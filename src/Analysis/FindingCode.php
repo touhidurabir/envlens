@@ -85,7 +85,7 @@ enum FindingCode: string
             self::ExampleDrift => 'in the env file or the example file, but not both',
             self::EnvPermissions => 'other users on this machine can read or change the env file',
             self::HistorySecret => 'a sensitive value was committed in an env file at some point in git history',
-            self::HistoryIncomplete => 'a shallow clone: --git-history saw only part of the history',
+            self::HistoryIncomplete => '--git-history could not see part of the history (a shallow clone, or objects it could not read)',
             self::DynamicKey => 'env() with a key built at runtime, which cannot be checked statically',
             self::ScanWarning => 'a PHP file could not be scanned',
             self::UnusedKey => 'defined, but nothing reads it',

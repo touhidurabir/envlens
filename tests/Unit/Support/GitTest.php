@@ -153,3 +153,64 @@ it('parses the raw history format, skipping deletions and encrypted files', func
         ['commit' => str_repeat('2', 40), 'date' => '2026-01-03T00:00:00+00:00', 'path' => 'dir/.env.local', 'blob' => $b],
     ]);
 });
+
+it('reads paths relative to the base path, not the repository root', function () {
+    $root = gitRepo(['app/.env.production' => "DB_PASSWORD=app-one\n", '.env.production' => "X=1\n", 'app/sp ace/.env' => "Y=2\n"]);
+    git($root, 'add', '-f', 'app/.env.production', '.env.production', 'app/sp ace/.env');
+
+    $read = realGit()->read($root.'/app', [':./.env.production', ':./sp ace/.env']);
+
+    expect($read)->toBe([':./.env.production' => "DB_PASSWORD=app-one\n", ':./sp ace/.env' => "Y=2\n"])
+        ->and(realGit()->trackedEnvFiles($root.'/app'))->toEqualCanonicalizing(['.env.production', 'sp ace/.env']);
+});
+
+it('cannot be steered by a spec with a newline, a space or a missing object', function () {
+    $dir = gitRepo(['a.env' => "A=1\n", 'b.env' => "B=2\n"]);
+    git($dir, 'add', '-f', 'a.env', 'b.env');
+
+    $read = realGit()->read($dir, [":./x\nHEAD:a.env", ':./no such file.env', ':./b.env', ':./a.env']);
+
+    expect($read)->toBe([':./b.env' => "B=2\n", ':./a.env' => "A=1\n"]);
+});
+
+it('skips objects over 1 MiB without reading them', function () {
+    $dir = gitRepo(['big.env' => str_repeat("A=1\n", 300000), 'small.env' => "B=2\n"]);
+    git($dir, 'add', '-f', 'big.env', 'small.env');
+
+    expect(realGit()->read($dir, [':./big.env', ':./small.env']))->toBe([':./small.env' => "B=2\n"]);
+});
+
+it('treats a user-supplied path literally, not as pathspec magic', function () {
+    $dir = gitRepo();
+    git($dir, 'add', '-f', '.env');
+
+    expect(realGit()->isTracked($dir, ':(exclude)nothing'))->toBeFalse()
+        ->and(realGit()->isTracked($dir, '*.env'))->toBeFalse()
+        ->and(realGit()->isTracked($dir, '.env'))->toBeTrue()
+        ->and(realGit()->isIgnored($dir, ':(exclude)nothing'))->toBeFalse();
+});
+
+it('includes the root commit even when log.showRoot is off', function () {
+    $dir = gitRepo();
+    git($dir, 'config', 'log.showRoot', 'false');
+    git($dir, 'add', '-f', '.env');
+    git($dir, 'commit', '-qm', 'root');
+
+    expect(array_column(realGit()->history($dir), 'path'))->toBe(['.env']);
+});
+
+it('never runs a program the repository configures as fsmonitor', function () {
+    $dir = gitRepo();
+    $marker = $dir.'/fsmonitor-ran';
+    file_put_contents($dir.'/monitor.sh', "#!/bin/sh\ntouch '{$marker}'\n");
+    chmod($dir.'/monitor.sh', 0755);
+    git($dir, 'add', '-f', '.env');
+    git($dir, 'config', 'core.fsmonitor', $dir.'/monitor.sh');
+
+    $git = realGit();
+    $git->isTracked($dir, '.env');
+    $git->trackedEnvFiles($dir);
+    $git->isIgnored($dir, '.env');
+
+    expect(file_exists($marker))->toBeFalse();
+})->skip(! posixPermissions(), 'needs a POSIX shell script');

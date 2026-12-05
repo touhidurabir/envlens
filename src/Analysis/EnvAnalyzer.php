@@ -760,14 +760,10 @@ final class EnvAnalyzer
         return $findings;
     }
 
-    /** A shallow clone holds only part of the history, so --git-history cannot vouch for the rest. */
-    public function historyIncomplete(): Finding
+    /** Part of the history could not be seen (a shallow clone, unreadable objects), so it cannot vouch for it. */
+    public function historyIncomplete(string $message, string $hint): Finding
     {
-        return new Finding(
-            FindingCode::HistoryIncomplete,
-            'This is a shallow clone, so --git-history saw only part of the history',
-            hint: 'Fetch the full history (actions/checkout: fetch-depth: 0, or git fetch --unshallow) and run it again.',
-        );
+        return new Finding(FindingCode::HistoryIncomplete, $message, hint: $hint);
     }
 
     /**

@@ -136,3 +136,34 @@ it('lets the baseline accept history findings', function () {
 
     expect(historyFindings(['--path' => $path, '--ci' => true, '--fail-on' => 'warning']))->toBe([]);
 });
+
+it('exits 2 when git cannot read the history it was asked for', function () {
+    $factory = new Factory;
+    $factory->fake([
+        '*rev-parse*--is-inside-work-tree*' => $factory->result("true\n"),
+        '*log*' => $factory->result('', 'fatal: bad object', 128),
+        '*' => $factory->result('', '', 1),
+    ]);
+    app()->instance(Git::class, new Git($factory));
+
+    expect(Artisan::call('env:audit', ['--path' => fixtureProject('stock-13'), '--ci' => true, '--git-history' => true]))->toBe(2)
+        ->and(Artisan::output())->toContain('could not read the git history');
+});
+
+it('says the history is incomplete when some versions could not be read', function () {
+    $sha = str_repeat('a', 40);
+    $blob = str_repeat('b', 40);
+    $factory = new Factory;
+    $factory->fake([
+        '*rev-parse*--is-inside-work-tree*' => $factory->result("true\n"),
+        '*log*' => $factory->result("\x01{$sha} 2026-01-01T00:00:00+00:00\0\n:000000 100644 ".str_repeat('0', 40)." {$blob} A\0.env\0"),
+        '*cat-file*' => $factory->result("{$blob} missing\n"),
+        '*' => $factory->result('', '', 1),
+    ]);
+    app()->instance(Git::class, new Git($factory));
+
+    $found = historyFindings(['--path' => fixtureProject('stock-13'), '--ci' => true]);
+
+    expect(array_column($found, 'code'))->toBe(['history-incomplete'])
+        ->and($found[0]['message'])->toContain('1 version of an env file could not be read');
+});

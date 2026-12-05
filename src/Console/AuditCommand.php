@@ -75,6 +75,10 @@ final class AuditCommand extends EnvLensCommand
         $report = $this->withGit($report, $file, $example, null);
         $report = $this->withPermissions($report, $file);
         $report = $this->withHistory($report, $file);
+
+        if ($report === null) {
+            return 2;
+        }
         $exit = $level !== null && $report->has($level) ? 1 : 0;
 
         if ($this->wantsJson()) {
@@ -113,6 +117,10 @@ final class AuditCommand extends EnvLensCommand
         $report = $this->withGit($report, $this->envFile($this->sourceName(), false), $example, Severity::Error);
         // --ci reads no real env file, so history findings cannot say whether a value is still in use.
         $report = $this->withHistory($report, null);
+
+        if ($report === null) {
+            return 2;
+        }
         $baselinePath = $this->basePath().'/'.Baseline::FILE;
 
         if ($this->option('update-baseline')) {
@@ -172,8 +180,9 @@ final class AuditCommand extends EnvLensCommand
         $skip = [$relative, $this->relativePath((string) $example->path())];
         $others = array_values(array_diff($git->trackedEnvFiles($base) ?? [], $skip));
 
-        foreach ($git->read($base, array_map(static fn (string $p): string => ':'.$p, $others)) as $spec => $contents) {
-            $other = EnvFile::fromString($contents, $base.'/'.substr($spec, 1));
+        // ":./path" is relative to $base; a bare ":path" would be relative to the repository root.
+        foreach ($git->read($base, array_map(static fn (string $p): string => ':./'.$p, $others)) as $spec => $contents) {
+            $other = EnvFile::fromString($contents, $base.'/'.substr($spec, 3));
             array_push($findings, ...$analyzer->secretsIn($other, $secretSeverity));
         }
 
@@ -187,16 +196,18 @@ final class AuditCommand extends EnvLensCommand
             return true;
         }
 
-        $this->error('--git-history needs a git repository and git on the PATH.');
+        $this->error('--git-history needs a git repository and a working git: git status should run here without errors.');
 
         return false;
     }
 
     /**
      * With --git-history, adds a history-secret for every sensitive value ever committed in an env file,
-     * and history-incomplete on a shallow clone. Reads the history once and every blob in one call.
+     * and history-incomplete when part of the history could not be seen. Reads the history once and the
+     * blobs in one call, both without a timeout. Null (after printing why) when git could not read it:
+     * an explicit request must not pass silently.
      */
-    private function withHistory(AuditReport $report, ?EnvFile $current): AuditReport
+    private function withHistory(AuditReport $report, ?EnvFile $current): ?AuditReport
     {
         if (! $this->option('git-history')) {
             return $report;
@@ -204,12 +215,32 @@ final class AuditCommand extends EnvLensCommand
 
         $git = $this->laravel->make(Git::class);
         $base = $this->basePath();
-        $versions = $git->history($base) ?? [];
+        $versions = $git->history($base);
+
+        if ($versions === null) {
+            $this->error('EnvLens could not read the git history: run git log --all here to see why.');
+
+            return null;
+        }
+
+        $analyzer = $this->lens()->analyzer();
         $blobs = array_values(array_unique(array_column($versions, 'blob')));
-        $findings = $this->lens()->analyzer()->history($versions, $git->read($base, $blobs), $current);
+        $contents = $git->read($base, $blobs, null);
+        $findings = $analyzer->history($versions, $contents, $current);
+        $unread = count($blobs) - count($contents);
+
+        if ($unread > 0) {
+            $findings[] = $analyzer->historyIncomplete(
+                "{$unread} ".($unread === 1 ? 'version of an env file' : 'versions of env files').' could not be read (over 1 MiB, or not in this clone), so --git-history did not check '.($unread === 1 ? 'it' : 'them'),
+                'In a partial clone (--filter=blob:none), fetch the missing objects and run it again.',
+            );
+        }
 
         if ($git->isShallow($base)) {
-            $findings[] = $this->lens()->analyzer()->historyIncomplete();
+            $findings[] = $analyzer->historyIncomplete(
+                'This is a shallow clone, so --git-history saw only part of the history',
+                'Fetch the full history (actions/checkout: fetch-depth: 0, or git fetch --unshallow) and run it again.',
+            );
         }
 
         return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);

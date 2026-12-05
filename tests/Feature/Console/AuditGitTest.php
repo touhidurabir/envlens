@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
 
 /** @return array<string, mixed> */
@@ -100,4 +101,21 @@ it('reads the committed version of a tracked env file, not the working copy', fu
     file_put_contents($path.'/.env.production', "DB_PASSWORD=\n");
 
     expect(findingsCoded(auditJson(['--path' => $path]), 'example-secret'))->toHaveCount(1);
+});
+
+it('checks the right files when the app is a subdirectory of the repository', function () {
+    $root = gitRepo();
+    $app = $root.'/app-dir';
+    (new Filesystem)->copyDirectory(fixtureProject('basic'), $app);
+    file_put_contents($app.'/.env.production', "DB_PASSWORD=Pr0dPassw0rd!\n");
+    file_put_contents($root.'/.env.production', "APP_NAME=root\n");
+    file_put_contents($root.'/.gitignore', ".env\n");
+    git($root, 'add', '-f', 'app-dir/.env.production', '.env.production', 'app-dir/.env');
+
+    $data = auditJson(['--path' => $app]);
+    $secrets = findingsCoded($data, 'example-secret');
+
+    expect(findingsCoded($data, 'env-tracked'))->toHaveCount(1)
+        ->and(array_column($secrets, 'detail'))->toBe(['.env.production:1'])
+        ->and($secrets[0]['file'])->toBe($app.'/.env.production');
 });
