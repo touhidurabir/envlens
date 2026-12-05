@@ -196,7 +196,7 @@ final class AuditCommand extends EnvLensCommand
     /** A committed env file whose values are intended (envlens.ci.allow_files), such as `.env.testing`. */
     private function allowedFile(string $relative): bool
     {
-        $globs = array_map(strval(...), (array) config('envlens.ci.allow_files', self::ALLOW_FILES));
+        $globs = array_values(array_map(strval(...), (array) config('envlens.ci.allow_files', self::ALLOW_FILES)));
 
         return Glob::matchesAny($globs, $relative) || Glob::matchesAny($globs, basename($relative));
     }
