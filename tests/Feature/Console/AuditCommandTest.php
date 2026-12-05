@@ -186,7 +186,7 @@ it('puts a secret committed in the example file first, without its value', funct
 
     $output = audit(['--path' => $path, '--fail-on' => 'none']);
 
-    expect($output)->toContain('1. Blank 1 real-looking secret in the example file (.env.example:14) and rotate it')
+    expect($output)->toContain('1. Blank 1 real-looking secret in committed files (.env.example:14) and rotate it')
         ->toMatch('/WARN\s+example-secret \(1\)/')
         ->toMatch('/example-secret\s+a sensitive key has a real-looking value/')
         ->not->toContain('sk_live_marker');

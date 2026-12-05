@@ -21,11 +21,13 @@ enum FindingCode: string
     case ExampleSecret = 'example-secret';
     case UndeclaredKey = 'undeclared-key';
     case StaleBaseline = 'stale-baseline';
+    case EnvTracked = 'env-tracked';
+    case EnvNotIgnored = 'env-not-ignored';
 
     public function severity(): Severity
     {
         return match ($this) {
-            self::EnvOutsideConfig, self::MissingRequired, self::Syntax, self::UndeclaredKey => Severity::Error,
+            self::EnvTracked, self::EnvNotIgnored, self::EnvOutsideConfig, self::MissingRequired, self::Syntax, self::UndeclaredKey => Severity::Error,
             self::EmptyValue, self::DynamicKey, self::DuplicateKey, self::NoExample, self::ExampleDrift, self::ScanWarning, self::ExampleSecret => Severity::Warning,
             self::UnusedKey, self::MissingWithDefault, self::MissingOptional, self::StaleBaseline => Severity::Info,
         };
@@ -35,20 +37,22 @@ enum FindingCode: string
     public function priority(): int
     {
         return match ($this) {
-            self::ExampleSecret => 0,
-            self::Syntax => 1,
-            self::MissingRequired, self::UndeclaredKey => 2,
-            self::EmptyValue => 3,
-            self::EnvOutsideConfig => 4,
-            self::DuplicateKey => 5,
-            self::NoExample => 6,
-            self::ExampleDrift => 7,
-            self::DynamicKey => 8,
-            self::ScanWarning => 9,
-            self::UnusedKey => 10,
-            self::MissingOptional => 11,
-            self::MissingWithDefault => 12,
-            self::StaleBaseline => 13,
+            self::EnvTracked => 0,
+            self::EnvNotIgnored => 1,
+            self::ExampleSecret => 2,
+            self::Syntax => 3,
+            self::MissingRequired, self::UndeclaredKey => 4,
+            self::EmptyValue => 5,
+            self::EnvOutsideConfig => 6,
+            self::DuplicateKey => 7,
+            self::NoExample => 8,
+            self::ExampleDrift => 9,
+            self::DynamicKey => 10,
+            self::ScanWarning => 11,
+            self::UnusedKey => 12,
+            self::MissingOptional => 13,
+            self::MissingWithDefault => 14,
+            self::StaleBaseline => 15,
         };
     }
 
@@ -56,7 +60,9 @@ enum FindingCode: string
     public function meaning(): string
     {
         return match ($this) {
-            self::ExampleSecret => 'a sensitive key has a real-looking value in the example file, which is committed',
+            self::EnvTracked => 'git tracks the env file, so every secret in it is committed',
+            self::EnvNotIgnored => 'git does not ignore the env file, so one git add can commit every secret in it',
+            self::ExampleSecret => 'a sensitive key has a real-looking value in a committed file (the example, or another tracked env file)',
             self::Syntax => 'a line in the env file could not be parsed',
             self::UndeclaredKey => 'config reads it with no default, but the example file does not list it',
             self::MissingRequired => 'config reads it with no default, it is declared required, and the file lacks it',

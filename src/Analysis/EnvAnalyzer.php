@@ -210,7 +210,7 @@ final class EnvAnalyzer
         }
 
         if ($example !== null) {
-            array_push($findings, ...$this->exampleSecrets($example));
+            array_push($findings, ...$this->secretsIn($example));
         }
 
         foreach ($index->warnings() as $warning) {
@@ -255,7 +255,7 @@ final class EnvAnalyzer
             }
         }
 
-        array_push($findings, ...$this->syntaxFindings($example), ...$this->exampleSecrets($example, Severity::Error));
+        array_push($findings, ...$this->syntaxFindings($example), ...$this->secretsIn($example, Severity::Error));
 
         foreach ($index->warnings() as $warning) {
             $findings[] = new Finding(FindingCode::ScanWarning, $warning, hint: 'Fix the file so EnvLens can scan it.', severityOverride: Severity::Error);
@@ -590,13 +590,52 @@ final class EnvAnalyzer
     }
 
     /**
-     * Sensitive keys with a real-looking value in the example file. Every line counts, not just the
+     * What git knows about the env file: tracked (committed, the worse case) or not ignored (one
+     * `git add` away). Null facts mean git could not answer, and nothing is reported.
+     *
+     * @param  string  $relative  the env file's path relative to the project, as git sees it
+     * @return list<Finding>
+     */
+    public function exposure(EnvFile $file, string $relative, ?bool $tracked, ?bool $ignored): array
+    {
+        $label = $this->label($file);
+
+        if ($tracked === true) {
+            return [new Finding(
+                FindingCode::EnvTracked,
+                "{$label} is tracked by git, so every value in it is committed",
+                null,
+                $file->path(),
+                null,
+                $relative,
+                "Run git rm --cached {$relative}, add {$label} to .gitignore, and rotate every secret it held: they stay in git history.",
+            )];
+        }
+
+        if ($ignored === false) {
+            return [new Finding(
+                FindingCode::EnvNotIgnored,
+                "{$label} is not ignored by git, so one git add can commit every secret in it",
+                null,
+                $file->path(),
+                null,
+                $relative,
+                "Add {$label} to .gitignore.",
+            )];
+        }
+
+        return [];
+    }
+
+    /**
+     * Sensitive keys with a real-looking value in a committed file: the example file, or another env
+     * file git tracks (`.env.production`, `.env.backup`). Every line counts, not just the
      * value that wins: a commented-out or overridden secret is committed all the same. Findings
      * name the key and line only, never the value.
      *
      * @return list<Finding>
      */
-    private function exampleSecrets(EnvFile $example, ?Severity $severity = null): array
+    public function secretsIn(EnvFile $example, ?Severity $severity = null): array
     {
         $label = $this->label($example);
         $findings = [];

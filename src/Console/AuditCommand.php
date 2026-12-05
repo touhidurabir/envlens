@@ -14,6 +14,7 @@ use Touhidurabir\EnvLens\Env\EnvFile;
 use Touhidurabir\EnvLens\Exceptions\InvalidBaseline;
 use Touhidurabir\EnvLens\Scanning\UsageSource;
 use Touhidurabir\EnvLens\Support\CiEnvironment;
+use Touhidurabir\EnvLens\Support\Git;
 
 use function Termwind\render;
 use function Termwind\renderUsing;
@@ -66,6 +67,7 @@ final class AuditCommand extends EnvLensCommand
 
         // Scanner warnings become scan-warning findings, so they are not printed separately.
         $report = $this->lens()->analyzer()->audit($file, $exampleFile, $this->index(false), basename($exampleName));
+        $report = $this->withGit($report, $file, $example, null);
         $exit = $level !== null && $report->has($level) ? 1 : 0;
 
         if ($this->wantsJson()) {
@@ -97,6 +99,7 @@ final class AuditCommand extends EnvLensCommand
         }
 
         $report = $this->lens()->analyzer()->contract($example, $index);
+        $report = $this->withGit($report, $this->envFile($this->sourceName(), false), $example, Severity::Error);
         $baselinePath = $this->basePath().'/'.Baseline::FILE;
 
         if ($this->option('update-baseline')) {
@@ -130,6 +133,38 @@ final class AuditCommand extends EnvLensCommand
         }
 
         return $exit;
+    }
+
+    /**
+     * Adds what git knows: whether the env file is tracked or not ignored, and secrets in the other env
+     * files git tracks (read from the index, which is what gets committed). Skipped without a repository.
+     *
+     * @param  ?Severity  $secretSeverity  severity of secrets in tracked env files (Error in --ci)
+     */
+    private function withGit(AuditReport $report, EnvFile $file, EnvFile $example, ?Severity $secretSeverity): AuditReport
+    {
+        $git = $this->laravel->make(Git::class);
+        $base = $this->basePath();
+        $relative = $this->relativePath((string) $file->path());
+        $tracked = $git->isTracked($base, $relative);
+
+        if ($tracked === null) {
+            return $report;
+        }
+
+        $analyzer = $this->lens()->analyzer();
+        $findings = $analyzer->exposure($file, $relative, $tracked, $tracked ? null : $git->isIgnored($base, $relative));
+
+        // The env file is reported above, and the example file by the audit itself.
+        $skip = [$relative, $this->relativePath((string) $example->path())];
+        $others = array_values(array_diff($git->trackedEnvFiles($base) ?? [], $skip));
+
+        foreach ($git->read($base, array_map(static fn (string $p): string => ':'.$p, $others)) as $spec => $contents) {
+            $other = EnvFile::fromString($contents, $base.'/'.substr($spec, 1));
+            array_push($findings, ...$analyzer->secretsIn($other, $secretSeverity));
+        }
+
+        return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
     }
 
     /** Errors first: GitHub shows only the first few of each severity per step. */
@@ -363,7 +398,9 @@ final class AuditCommand extends EnvLensCommand
         }
 
         $step = match ($code) {
-            FindingCode::ExampleSecret => "Blank {$count} real-looking ".$this->plural($count, 'secret')." in the example file ({$places}) and rotate ".($count === 1 ? 'it' : 'them').': values stay in git history.',
+            FindingCode::EnvTracked => "Stop tracking {$places}: <fg=cyan>git rm --cached {$places}</>, add it to .gitignore, and rotate every secret it held: values stay in git history.",
+            FindingCode::EnvNotIgnored => "Add {$places} to .gitignore, so it cannot be committed by accident.",
+            FindingCode::ExampleSecret => "Blank {$count} real-looking ".$this->plural($count, 'secret')." in committed files ({$places}) and rotate ".($count === 1 ? 'it' : 'them').': values stay in git history.',
             FindingCode::UndeclaredKey => $count === 1
                 ? "Add {$findings[0]->key} to the example file: config reads it with no default ({$findings[0]->detail})."
                 : "Add {$count} keys to the example file ({$keys}): config reads them with no default.",
