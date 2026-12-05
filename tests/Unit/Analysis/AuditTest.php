@@ -215,3 +215,32 @@ it('does not flag different values or non-sensitive keys', function () {
 
     expect(findingsOf(analyzer()->audit($env, $example, analysisIndex()), FindingCode::ExampleMatchesEnv))->toBe([]);
 });
+
+it('flags secrets in frontend keys, by name or by reference, in both files', function () {
+    $env = EnvFile::fromString("STRIPE_SECRET=sk\nVITE_STRIPE_SECRET=\nVITE_PAYMENTS=\"\${STRIPE_SECRET}\"\nVITE_APP_NAME=\"\${APP_NAME}\"\n", '/app/.env');
+    $example = EnvFile::fromString("VITE_STRIPE_SECRET=\nMIX_DB_PASSWORD=\n", '/app/.env.example');
+
+    $found = findingsOf(analyzer()->audit($env, $example, analysisIndex()), FindingCode::SecretInFrontend);
+
+    expect(array_map(fn (Finding $f) => $f->key.' '.$f->detail, $found))->toBe([
+        'VITE_STRIPE_SECRET .env:2',
+        'VITE_PAYMENTS .env:3, references STRIPE_SECRET',
+        'MIX_DB_PASSWORD .env.example:2',
+    ])->and($found[0]->severity())->toBe(Severity::Error)
+        ->and($found[1]->message)->toBe('VITE_PAYMENTS is a frontend key holding a secret (references STRIPE_SECRET)');
+});
+
+it('leaves frontend keys the except list allows alone, such as stock Pusher and Reverb keys', function () {
+    $analyzer = new EnvAnalyzer(new SensitivityDetector([], ['*_KEY', '*SECRET*'], ['VITE_*_KEY']), [], [], frontend: ['VITE_*']);
+    $env = EnvFile::fromString("PUSHER_APP_KEY=abc\nVITE_PUSHER_APP_KEY=\"\${PUSHER_APP_KEY}\"\nVITE_REVERB_APP_KEY=\"\${REVERB_APP_KEY}\"\n");
+
+    expect(findingsOf($analyzer->audit($env, null, analysisIndex()), FindingCode::SecretInFrontend))->toBe([]);
+});
+
+it('flags secrets in frontend keys of the example file in the CI contract', function () {
+    $example = EnvFile::fromString("VITE_OPENAI_SECRET=\n", '/app/.env.example');
+
+    $found = findingsOf(analyzer()->contract($example, analysisIndex()), FindingCode::SecretInFrontend);
+
+    expect($found)->toHaveCount(1)->and($found[0]->severity())->toBe(Severity::Error);
+});

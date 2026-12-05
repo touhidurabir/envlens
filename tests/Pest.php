@@ -72,6 +72,7 @@ function analyzer(array $allow = [], array $required = [], array $optional = [],
         $required,
         $optional,
         $allowValues,
+        ['VITE_*', 'MIX_*'],
     );
 }
 

@@ -30,6 +30,7 @@ final class EnvAnalyzer
      * @param  list<string>  $required  globs of keys declared required (envlens.required)
      * @param  list<string>  $optional  globs of keys that are never required (envlens.optional)
      * @param  list<string>  $allowValues  globs of keys allowed a value in the example file (envlens.ci.allow_values)
+     * @param  list<string>  $frontend  globs of keys the frontend build exposes (envlens.sensitive.frontend)
      */
     public function __construct(
         private readonly SensitivityDetector $sensitivity,
@@ -38,6 +39,7 @@ final class EnvAnalyzer
         private readonly array $required = [],
         private readonly array $optional = [],
         private readonly array $allowValues = [],
+        private readonly array $frontend = [],
     ) {}
 
     /**
@@ -214,6 +216,8 @@ final class EnvAnalyzer
             array_push($findings, ...$secrets, ...$this->matchingSecrets($file, $example, $secrets));
         }
 
+        array_push($findings, ...$this->frontendSecrets($example === null ? [$file] : [$file, $example]));
+
         foreach ($index->warnings() as $warning) {
             $findings[] = new Finding(FindingCode::ScanWarning, $warning, hint: 'Fix the file so EnvLens can scan it.');
         }
@@ -256,7 +260,7 @@ final class EnvAnalyzer
             }
         }
 
-        array_push($findings, ...$this->syntaxFindings($example), ...$this->secretsIn($example, Severity::Error));
+        array_push($findings, ...$this->syntaxFindings($example), ...$this->secretsIn($example, Severity::Error), ...$this->frontendSecrets([$example]));
 
         foreach ($index->warnings() as $warning) {
             $findings[] = new Finding(FindingCode::ScanWarning, $warning, hint: 'Fix the file so EnvLens can scan it.', severityOverride: Severity::Error);
@@ -588,6 +592,57 @@ final class EnvAnalyzer
         ksort($byFile);
 
         return $byFile;
+    }
+
+    /**
+     * Frontend keys (VITE_*, MIX_*) that hold a secret: the build copies them into JavaScript anyone
+     * can download. A key counts when it is sensitive itself (even empty: it is meant to hold one), or
+     * when its value references a sensitive `${KEY}`. Keys `except` exempts are skipped, so stock
+     * `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"` stays quiet. A key is reported once, from the first file.
+     *
+     * @param  list<EnvFile>  $files
+     * @return list<Finding>
+     */
+    private function frontendSecrets(array $files): array
+    {
+        $findings = [];
+        $seen = [];
+
+        foreach ($files as $file) {
+            foreach ($file->keys() as $key) {
+                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key) || $this->sensitivity->isExcepted($key)) {
+                    continue;
+                }
+
+                $value = (string) $file->get($key);
+                $why = '';
+
+                if (! $this->sensitivity->isSensitive($key, $value)) {
+                    preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/', $value, $refs);
+                    $secret = array_values(array_filter($refs[1], fn (string $ref): bool => $this->sensitivity->isSensitive($ref)));
+
+                    if ($secret === []) {
+                        continue;
+                    }
+
+                    $why = ', references '.implode(', ', $secret);
+                }
+
+                $seen[$key] = true;
+                $line = $this->firstLine($file, $key);
+                $findings[] = new Finding(
+                    FindingCode::SecretInFrontend,
+                    "{$key} is a frontend key holding a secret".($why === '' ? '' : ' ('.substr($why, 2).')'),
+                    $key,
+                    $file->path(),
+                    $line,
+                    $this->label($file).':'.$line.$why,
+                    "The frontend build ships {$key} to the browser. Remove it and read the secret on the server instead.",
+                );
+            }
+        }
+
+        return $findings;
     }
 
     /**

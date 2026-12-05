@@ -63,6 +63,7 @@ class EnvLensServiceProvider extends ServiceProvider
             $this->stringList('envlens.required'),
             $this->stringList('envlens.optional'),
             $this->stringList('envlens.ci.allow_values'),
+            $this->stringList('envlens.sensitive.frontend'),
         ));
         $this->app->singleton(EnvGenerator::class, fn (Application $app): EnvGenerator => new EnvGenerator(
             $app->make(SensitivityDetector::class),

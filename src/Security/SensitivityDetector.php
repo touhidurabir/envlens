@@ -89,6 +89,12 @@ final class SensitivityDetector
         return false;
     }
 
+    /** True when `except` exempts the key by name (a name listed in `keys` is never exempt). */
+    public function isExcepted(string $key): bool
+    {
+        return ! Glob::matchesAny($this->keys, $key) && Glob::matchesAny($this->except, $key);
+    }
+
     /**
      * The narrow form of isPlaceholder(): a whole-value keyword (`null`, `password`, `sail`), a `${VAR}`
      * reference, or filler such as `<token>` or `xxxx`. A value that merely contains a filler word does

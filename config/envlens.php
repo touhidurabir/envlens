@@ -22,6 +22,9 @@ return [
         // a PEM private key, Stripe, GitHub, AWS, Slack, Google, OpenAI, Anthropic, SendGrid, a JWT, or a
         // connection string with Password= / AccountKey=.
         'detect_values' => true,
+        // Keys the frontend build copies into public JavaScript. One that is sensitive, or references a
+        // sensitive ${KEY}, is a secret-in-frontend error. Keys in `except` (VITE_*_KEY) are left alone.
+        'frontend' => ['VITE_*', 'MIX_*'],
     ],
     'scan' => [
         'config_paths' => ['config'], // relative to the project base path, or absolute
