@@ -273,7 +273,7 @@ Findings, in fix order:
 | `env-tracked` | error | Git tracks the env file, so every secret in it is committed. |
 | `env-not-ignored` | error | Git doesn't ignore the env file, so one `git add .` commits it. |
 | `example-secret` | warning (error with `--ci`) | A sensitive key has a real-looking value in a committed file: the example file, or another env file git tracks (`.env.production`, `.env.backup`). Every line counts, including commented-out ones. Names the key and line, never the value. |
-| `secret-in-frontend` | error | A `VITE_*` or `MIX_*` key is sensitive, or its value references a sensitive `${KEY}`. The frontend build ships it to the browser. |
+| `secret-in-frontend` | error | A `VITE_*` or `MIX_*` key is sensitive by name or value, or its value references a key that is sensitive by name or value (one level deep). The frontend build ships it to the browser. A reference to the key's own name, such as Laravel's `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`, is allowed. |
 | `example-matches-env` | warning (not with `--ci`) | A sensitive key has the same value in `.env` and the example: a real secret copied into the example, or filler never replaced in `.env`. |
 | `history-secret` | warning (only with `--git-history`) | A sensitive key had a real-looking value in an env file at some point in git history. |
 | `syntax` | error | A line phpdotenv cannot parse (the message never includes the value). |

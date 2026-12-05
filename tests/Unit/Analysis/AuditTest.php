@@ -253,3 +253,23 @@ it('flags a known secret format in an excepted frontend key', function () {
 
     expect(array_map(fn (Finding $f) => $f->key, $found))->toBe(['VITE_STRIPE_KEY']);
 });
+
+it('follows frontend references to keys that are secret by name or by value, excepted names included', function () {
+    $analyzer = new EnvAnalyzer(new SensitivityDetector([], ['*_KEY', '*SECRET*'], ['VITE_*_KEY']), [], [], frontend: ['VITE_*']);
+    $env = EnvFile::fromString(implode("\n", [
+        'STRIPE_SECRET=sk',
+        'DATABASE_URL=postgres://app:Tr0ub4dor-real@db/app',
+        'PUSHER_APP_KEY=abc',
+        'VITE_STRIPE_SECRET_KEY="${STRIPE_SECRET}"',
+        'VITE_DB="${DATABASE_URL}"',
+        'VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"',
+        'VITE_HOST="${APP_URL}"',
+    ])."\n");
+
+    $found = findingsOf($analyzer->audit($env, null, analysisIndex()), FindingCode::SecretInFrontend);
+
+    expect(array_map(fn (Finding $f) => $f->key.' '.$f->detail, $found))->toBe([
+        'VITE_STRIPE_SECRET_KEY .env:4 · references STRIPE_SECRET',
+        'VITE_DB .env:5 · references DATABASE_URL',
+    ]);
+});

@@ -104,12 +104,6 @@ final class SensitivityDetector
         return (strlen($value) <= self::MAX_PATTERN_BYTES && preg_match(self::CREDENTIAL_URL, $value) === 1) || $this->isKnownSecret($value);
     }
 
-    /** True when `except` exempts the key by name (a name listed in `keys` is never exempt). */
-    public function isExcepted(string $key): bool
-    {
-        return ! Glob::matchesAny($this->keys, $key) && Glob::matchesAny($this->except, $key);
-    }
-
     /**
      * The narrow form of isPlaceholder(): a whole-value keyword (`null`, `password`, `sail`), a number of up
      * to 6 digits (`8`, `604800`: settings, not secrets), filler such as `<token>` or `xxxx`, or a `${VAR}`

@@ -596,10 +596,12 @@ final class EnvAnalyzer
 
     /**
      * Frontend keys (VITE_*, MIX_*) that hold a secret: the build copies them into JavaScript anyone
-     * can download. A key counts when it is sensitive itself (even empty: it is meant to hold one), or
-     * when its value references a sensitive `${KEY}`. Keys `except` exempts are skipped unless the value
-     * itself is a secret, so stock `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"` stays quiet but
-     * `VITE_STRIPE_KEY=sk_live_...` does not. A key is reported once, from the first file.
+     * can download. A key counts when it is sensitive itself, by name (even empty: it is meant to hold
+     * one) or by value, or when its value references a key that is sensitive by name or by its value in
+     * the same file. A reference that mirrors the key's own name (`VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`,
+     * Laravel's convention for publishable keys) is left alone; so is a key `except` exempts by name,
+     * unless its value or another reference gives it away. References are followed one level deep.
+     * A key is reported once, from the first file.
      *
      * @param  list<EnvFile>  $files
      * @return list<Finding>
@@ -611,18 +613,19 @@ final class EnvAnalyzer
 
         foreach ($files as $file) {
             foreach ($file->keys() as $key) {
-                $value = (string) $file->get($key);
-
-                // `except` exempts a public key by name (VITE_*_KEY), never a value that is plainly a secret.
-                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key)
-                    || ($this->sensitivity->isExcepted($key) && ! $this->sensitivity->isSecretValue($value))) {
+                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key)) {
                     continue;
                 }
+
+                $value = (string) $file->get($key);
                 $why = '';
 
                 if (! $this->sensitivity->isSensitive($key, $value)) {
                     preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/', $value, $refs);
-                    $secret = array_values(array_filter($refs[1], fn (string $ref): bool => $this->sensitivity->isSensitive($ref)));
+                    $secret = array_values(array_filter(
+                        array_unique($refs[1]),
+                        fn (string $ref): bool => ! str_ends_with($key, '_'.$ref) && $this->sensitivity->isSensitive($ref, $file->get($ref)),
+                    ));
 
                     if ($secret === []) {
                         continue;
