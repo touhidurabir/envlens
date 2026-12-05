@@ -6,6 +6,38 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
+### Added
+- `env-tracked` and `env-not-ignored`: `env:audit` and `env:audit --ci` fail when git tracks the env file or doesn't
+  ignore it. A file that is listed in `.gitignore` but was committed anyway counts as tracked. Skipped without git or a
+  repository.
+- `example-secret` also checks other env files git tracks (`.env.production`, `.env.backup`, `docker/app.env`), as they
+  are committed rather than as they are on disk.
+- `env:audit --git-history`: reports every sensitive key that had a real-looking value in any version of any env file in
+  git history (all refs, the reflog and merge commits) as `history-secret`, and says whether that value is still the one
+  in `.env`. Warnings only, accepted by the baseline. A shallow clone adds `history-incomplete`; without a repository it
+  exits 2.
+- `example-matches-env` (warning, not with `--ci`): a sensitive key with the same value in `.env` and the example.
+- `secret-in-frontend` (error): a `VITE_*` or `MIX_*` key that is sensitive or references a sensitive `${KEY}`. The
+  globs are in the new `sensitive.frontend` config key.
+- `env-permissions` (warning, not with `--ci`, not on Windows): an env file other users can read or change.
+- Known secret formats are recognised by value under any key name: PEM private keys, Stripe, GitHub, AWS, Slack, Google,
+  OpenAI, Anthropic, SendGrid, JWTs, and connection strings with `Password=` or `AccountKey=`. Such values are masked,
+  never copied by `env:sync` or `env:generate --with-values`, and reported by `example-secret`. Turn it off with the new
+  `sensitive.detect_values` config key.
+- `illuminate/process` as a dependency (Laravel apps already have it).
+
+### Changed
+- A name in `sensitive.keys` is now sensitive even when `sensitive.except` matches it.
+- The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
+  names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`
+  and `*_PW`, and the exception `*_TOKEN_PREFIX`. **If you published the config, it keeps its old lists**: add these
+  yourself.
+- A value in a known secret format is no longer treated as filler because it contains a word such as `abcdef`.
+- New `--ci` errors: `env-tracked`, `env-not-ignored`, `secret-in-frontend`, and `example-secret` in tracked env files.
+  None of them can be accepted by the baseline.
+
 ## [1.1.0] - 2026-11-08
 
 ### Added
@@ -102,6 +134,7 @@ Other changes:
   `status` / `resolves` and suggestions.
 - `EnvLens` facade for using the scanning, analysis and mutation services programmatically.
 
-[Unreleased]: https://github.com/touhidurabir/envlens/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/touhidurabir/envlens/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/touhidurabir/envlens/compare/1.1.0...1.2.0
 [1.1.0]: https://github.com/touhidurabir/envlens/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/touhidurabir/envlens/releases/tag/1.0.0
