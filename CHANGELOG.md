@@ -33,7 +33,7 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 - The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
   names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`
   and `*_PW`, and the exception `*_TOKEN_PREFIX`. **If you published the config, it keeps its old lists**: add these
-  yourself.
+  yourself. `sensitive.detect_values` and `sensitive.frontend` default to on even when a published config lacks them.
 - A value in a known secret format is no longer treated as filler because it contains a word such as `abcdef`.
 - New `--ci` errors: `env-tracked`, `env-not-ignored`, `secret-in-frontend`, and `example-secret` in tracked env files.
   None of them can be accepted by the baseline.
