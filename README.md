@@ -347,7 +347,12 @@ What it can't see:
 
 - Branches you never fetched, GitHub pull request refs and forks.
 - Objects git has already garbage-collected (GitHub may still have them).
-- Secrets in files that aren't named like env files. A dedicated scanner such as gitleaks or trufflehog covers those.
+- Secrets in files that aren't named like env files, in submodules, or behind Git LFS. A dedicated scanner such as
+  gitleaks or trufflehog covers those.
+- Objects a partial clone (`--filter=blob:none`) never downloaded. EnvLens doesn't fetch them; it reports
+  `history-incomplete` with how many versions it couldn't read.
+- Values that count as filler (see [What these checks can't catch](#what-these-checks-cant-catch)), and references more
+  than one level deep in `secret-in-frontend`.
 - A shallow clone's missing history. CI checkouts are shallow by default, which gives `history-incomplete`; set
   `fetch-depth: 0` on `actions/checkout`.
 
