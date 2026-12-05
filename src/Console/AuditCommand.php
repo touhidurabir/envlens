@@ -68,6 +68,7 @@ final class AuditCommand extends EnvLensCommand
         // Scanner warnings become scan-warning findings, so they are not printed separately.
         $report = $this->lens()->analyzer()->audit($file, $exampleFile, $this->index(false), basename($exampleName));
         $report = $this->withGit($report, $file, $example, null);
+        $report = $this->withPermissions($report, $file);
         $exit = $level !== null && $report->has($level) ? 1 : 0;
 
         if ($this->wantsJson()) {
@@ -163,6 +164,21 @@ final class AuditCommand extends EnvLensCommand
             $other = EnvFile::fromString($contents, $base.'/'.substr($spec, 1));
             array_push($findings, ...$analyzer->secretsIn($other, $secretSeverity));
         }
+
+        return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
+    }
+
+    /** Adds env-permissions when the env file is open to other users. POSIX only: Windows has no such modes. */
+    private function withPermissions(AuditReport $report, EnvFile $file): AuditReport
+    {
+        $path = $file->path();
+        $mode = PHP_OS_FAMILY !== 'Windows' && $path !== null && is_file($path) ? @fileperms($path) : false;
+
+        if ($mode === false) {
+            return $report;
+        }
+
+        $findings = $this->lens()->analyzer()->permissions($file, $mode);
 
         return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
     }
@@ -418,6 +434,7 @@ final class AuditCommand extends EnvLensCommand
                 ? "Remove the duplicate {$findings[0]->key} ({$findings[0]->detail}; the last one wins)."
                 : "Remove {$count} duplicated keys in {$label} ({$keys}; the last one wins).",
             FindingCode::NoExample => "Create an example file ({$findings[0]->detail}): <fg=cyan>php artisan env:generate</>.",
+            FindingCode::EnvPermissions => "Make {$label} private: <fg=cyan>chmod 600 {$label}</> ({$findings[0]->detail} lets other users on this machine read it).",
             FindingCode::DynamicKey => "Review {$count} dynamic env() ".$this->plural($count, 'key').' ('.$this->names(array_map(static fn (Finding $f): string => $f->file.':'.$f->line, $findings)).'): EnvLens cannot check '.($count === 1 ? 'it' : 'them').'.',
             FindingCode::ScanWarning => "Fix {$count} ".$this->plural($count, 'file').' EnvLens could not scan.',
             FindingCode::UnusedKey => "Remove {$count} unused ".$this->plural($count, 'key')." ({$keys}): <fg=cyan>php artisan env:cleanup --unused</>.",

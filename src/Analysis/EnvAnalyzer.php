@@ -689,6 +689,35 @@ final class EnvAnalyzer
     }
 
     /**
+     * An env file the group or other users can read or write (POSIX `mode & 0077`).
+     *
+     * @param  int  $mode  the file's permission bits, e.g. 0644
+     * @return list<Finding>
+     */
+    public function permissions(EnvFile $file, int $mode): array
+    {
+        $mode &= 0777;
+
+        if (($mode & 0077) === 0) {
+            return [];
+        }
+
+        $label = $this->label($file);
+        $octal = sprintf('%04o', $mode);
+        $what = ($mode & 0022) !== 0 ? 'read and change' : 'read';
+
+        return [new Finding(
+            FindingCode::EnvPermissions,
+            "Other users on this machine can {$what} {$label} (mode {$octal})",
+            null,
+            $file->path(),
+            null,
+            "mode {$octal}",
+            "Run chmod 600 {$label} (or 640 if the web server reads it through its group).",
+        )];
+    }
+
+    /**
      * What git knows about the env file: tracked (committed, the worse case) or not ignored (one
      * `git add` away). Null facts mean git could not answer, and nothing is reported.
      *

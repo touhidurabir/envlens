@@ -94,6 +94,7 @@ it('says so when there is nothing to report', function () {
     }
     mkdir($path.'/config');
     file_put_contents($path.'/config/app.php', "<?php\n\nreturn ['name' => env('APP_NAME', 'x')];\n");
+    chmod($path.'/.env', 0600);
 
     expect(audit(['--path' => $path]))->toMatch('/PASS\s+0 errors · 0 warnings · 0 info/')->toContain('No issues found.');
 });
@@ -213,3 +214,31 @@ it('warns when a sensitive value in .env was copied into the example, without pr
         ->toMatch('/example-matches-env\s+a sensitive key has the same value/')
         ->not->toContain('MyPasswordProd2024');
 });
+
+it('warns when other users can read the env file', function () {
+    $path = fixtureProject('basic');
+    chmod($path.'/.env', 0644);
+
+    Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+    $found = array_values(array_filter(json_decode(Artisan::output(), true)['data']['findings'], fn (array $f) => $f['code'] === 'env-permissions'));
+
+    expect($found)->toHaveCount(1)
+        ->and($found[0]['severity'])->toBe('warning')
+        ->and($found[0]['detail'])->toBe('mode 0644')
+        ->and($found[0]['hint'])->toContain('chmod 600 .env');
+
+    chmod($path.'/.env', 0600);
+    Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+
+    expect(Artisan::output())->not->toContain('env-permissions');
+})->skip(! posixPermissions(), 'POSIX file modes only');
+
+it('does not check permissions in --ci, which reads no env file', function () {
+    $path = fixtureProject('stock-13');
+    file_put_contents($path.'/.env', "APP_NAME=x\n");
+    chmod($path.'/.env', 0666);
+
+    Artisan::call('env:audit', ['--ci' => true, '--path' => $path, '--json' => true]);
+
+    expect(Artisan::output())->not->toContain('env-permissions');
+})->skip(! posixPermissions(), 'POSIX file modes only');
