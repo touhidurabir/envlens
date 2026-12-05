@@ -19,8 +19,11 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
   in `.env`. Warnings only, accepted by the baseline. A shallow clone adds `history-incomplete`; without a repository it
   exits 2.
 - `example-matches-env` (warning, not with `--ci`): a sensitive key with the same value in `.env` and the example.
-- `secret-in-frontend` (error): a `VITE_*` or `MIX_*` key that is sensitive or references a sensitive `${KEY}`. The
-  globs are in the new `sensitive.frontend` config key.
+- `secret-in-frontend` (error): a `VITE_*` or `MIX_*` key that is sensitive by name or value, or references a key that
+  is. Copying a key of the same name (`VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`) is allowed unless its value is plainly a
+  secret. **A frontend key that copies a differently named key, such as `VITE_PUSHER_KEY="${PUSHER_APP_KEY}"` or
+  `VITE_STRIPE_PUBLISHABLE_KEY="${STRIPE_KEY}"`, is reported**: add the public key to `sensitive.except`. The globs are in
+  the new `sensitive.frontend` config key.
 - `env-permissions` (warning, not with `--ci`, not on Windows): an env file other users can read or change, or its group
   can change. `600` and `640` pass.
 - Known secret formats are recognised by value under any key name: PEM private keys, Stripe, GitHub, AWS, Slack, Google,

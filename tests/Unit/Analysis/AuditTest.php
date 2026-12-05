@@ -264,6 +264,8 @@ it('follows frontend references to keys that are secret by name or by value, exc
         'VITE_DB="${DATABASE_URL}"',
         'VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"',
         'VITE_HOST="${APP_URL}"',
+        'STRIPE_KEY=sk_'.'live_'.str_repeat('a1B2', 6),
+        'VITE_STRIPE_KEY="${STRIPE_KEY}"',
     ])."\n");
 
     $found = findingsOf($analyzer->audit($env, null, analysisIndex()), FindingCode::SecretInFrontend);
@@ -271,5 +273,6 @@ it('follows frontend references to keys that are secret by name or by value, exc
     expect(array_map(fn (Finding $f) => $f->key.' '.$f->detail, $found))->toBe([
         'VITE_STRIPE_SECRET_KEY .env:4 · references STRIPE_SECRET',
         'VITE_DB .env:5 · references DATABASE_URL',
+        'VITE_STRIPE_KEY .env:9 · references STRIPE_KEY',
     ]);
 });

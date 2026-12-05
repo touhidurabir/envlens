@@ -599,7 +599,8 @@ final class EnvAnalyzer
      * can download. A key counts when it is sensitive itself, by name (even empty: it is meant to hold
      * one) or by value, or when its value references a key that is sensitive by name or by its value in
      * the same file. A reference that mirrors the key's own name (`VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`,
-     * Laravel's convention for publishable keys) is left alone; so is a key `except` exempts by name,
+     * Laravel's convention for publishable keys) is left alone unless the referenced value is plainly a
+     * secret (`STRIPE_KEY=sk_live_...`); so is a key `except` exempts by name,
      * unless its value or another reference gives it away. References are followed one level deep.
      * A key is reported once, from the first file.
      *
@@ -624,7 +625,10 @@ final class EnvAnalyzer
                     preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/', $value, $refs);
                     $secret = array_values(array_filter(
                         array_unique($refs[1]),
-                        fn (string $ref): bool => ! str_ends_with($key, '_'.$ref) && $this->sensitivity->isSensitive($ref, $file->get($ref)),
+                        // A same-name copy is allowed for a public key, not for one whose value is plainly a secret.
+                        fn (string $ref): bool => str_ends_with($key, '_'.$ref)
+                            ? $this->sensitivity->isSecretValue((string) $file->get($ref))
+                            : $this->sensitivity->isSensitive($ref, $file->get($ref)),
                     ));
 
                     if ($secret === []) {
