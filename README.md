@@ -327,8 +327,8 @@ value, once per file:
 
 ```
    WARN  history-secret (2)
-  DB_PASSWORD ........................ .env since 3fa1c2d9 2025-03-14, still in use
-  STRIPE_SECRET ...................... .env.example since 8b0e41aa 2025-06-02, changed since
+  DB_PASSWORD ........................ .env since 3fa1c2d9 2025-03-14 · still in use
+  STRIPE_SECRET ...................... .env.example since 8b0e41aa 2025-06-02 · changed since
 ```
 
 - **Where it looks:** every branch and tag, the reflog (so a commit you amended away still counts) and merge commits.

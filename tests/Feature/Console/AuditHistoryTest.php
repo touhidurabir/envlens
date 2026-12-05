@@ -92,6 +92,8 @@ it('prints the history findings with a fix step', function () {
 
     expect($output)->toMatch('/WARN\s+history-secret \(5\)/')
         ->toContain('Rotate 5 secrets found in git history')
+        ->toMatch('/DB_PASSWORD\s*\.+\s*\.env since [0-9a-f]{8} \d{4}-\d\d-\d\d · still in use/')
+        ->toMatch('/MAIL_PASSWORD\s*\.+\s*\.env since [0-9a-f]{8} \d{4}-\d\d-\d\d · changed since/')
         ->toMatch('/history-secret\s+a sensitive value was committed/')
         ->not->toContain('leaked-db-1');
 });

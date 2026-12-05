@@ -224,7 +224,7 @@ it('flags secrets in frontend keys, by name or by reference, in both files', fun
 
     expect(array_map(fn (Finding $f) => $f->key.' '.$f->detail, $found))->toBe([
         'VITE_STRIPE_SECRET .env:2',
-        'VITE_PAYMENTS .env:3, references STRIPE_SECRET',
+        'VITE_PAYMENTS .env:3 · references STRIPE_SECRET',
         'MIX_DB_PASSWORD .env.example:2',
     ])->and($found[0]->severity())->toBe(Severity::Error)
         ->and($found[1]->message)->toBe('VITE_PAYMENTS is a frontend key holding a secret (references STRIPE_SECRET)');

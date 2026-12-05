@@ -625,14 +625,14 @@ final class EnvAnalyzer
                         continue;
                     }
 
-                    $why = ', references '.implode(', ', $secret);
+                    $why = ' · references '.implode(' and ', $secret);
                 }
 
                 $seen[$key] = true;
                 $line = $this->firstLine($file, $key);
                 $findings[] = new Finding(
                     FindingCode::SecretInFrontend,
-                    "{$key} is a frontend key holding a secret".($why === '' ? '' : ' ('.substr($why, 2).')'),
+                    "{$key} is a frontend key holding a secret".($why === '' ? '' : ' ('.substr($why, strlen(' · ')).')'),
                     $key,
                     $file->path(),
                     $line,
@@ -735,9 +735,9 @@ final class EnvAnalyzer
             $inUse = $now !== null && $now !== '' && isset($leak['values'][hash('sha256', $now)]);
             $state = match (true) {
                 $current === null => '',
-                $inUse => ', still in use',
-                $now === null || $now === '' => ', not in '.$this->label($current).' now',
-                default => ', changed since',
+                $inUse => ' · still in use',
+                $now === null || $now === '' => ' · not in '.$this->label($current).' now',
+                default => ' · changed since',
             };
 
             $findings[] = new Finding(

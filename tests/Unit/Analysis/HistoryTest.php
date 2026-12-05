@@ -43,11 +43,11 @@ it('says whether a committed value is still the one in use', function () {
 
     $found = analyzer()->history($versions, $contents, $current);
 
-    expect($found[0]->detail)->toBe('.env since c1000000 2026-01-01, still in use')
+    expect($found[0]->detail)->toBe('.env since c1000000 2026-01-01 · still in use')
         ->and($found[0]->hint)->toContain('Rotate DB_PASSWORD now')
-        ->and($found[1]->detail)->toBe('.env since c1000000 2026-01-01, changed since')
+        ->and($found[1]->detail)->toBe('.env since c1000000 2026-01-01 · changed since')
         ->and($found[1]->hint)->toContain('was revoked')
-        ->and($found[2]->detail)->toBe('.env since c1000000 2026-01-01, not in .env now');
+        ->and($found[2]->detail)->toBe('.env since c1000000 2026-01-01 · not in .env now');
 });
 
 it('skips filler, empty values, non-sensitive keys and allowed keys', function () {
