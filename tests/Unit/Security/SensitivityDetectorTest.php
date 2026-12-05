@@ -207,3 +207,12 @@ it('stays fast on huge adversarial values', function () {
 
     expect(microtime(true) - $start)->toBeLessThan(2.0);
 });
+
+it('judges filler words in a connection string by its password only', function () {
+    expect(defaultDetector()->isPlaceholder('postgres://exchange_user:Tr0ub4dor-real@db/your_app'))->toBeFalse()
+        ->and(defaultDetector()->isPlaceholder('postgres://app:your-password-here@db/app'))->toBeTrue();
+});
+
+it('treats frontend keys named like secrets as sensitive with the shipped defaults', function (string $key) {
+    expect(defaultDetector()->isSensitive($key))->toBeTrue();
+})->with(['VITE_STRIPE_SECRET_KEY', 'VITE_APP_SECRET_KEY', 'MIX_PRIVATE_KEY', 'VITE_GCP_PRIVATE_KEY']);

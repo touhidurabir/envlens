@@ -15,7 +15,8 @@ return [
     // reported when a real-looking value is committed. A key is sensitive when it is listed in `keys`
     // (exact names or globs, which beat `except`), or matches `patterns` and not `except`.
     'sensitive' => [
-        'keys' => ['APP_KEY', 'APP_PREVIOUS_KEYS', 'PASSWORD', 'SECRET', 'TOKEN', 'BEARER'],
+        // The VITE_/MIX_ globs keep frontend keys named like secrets sensitive despite the VITE_*_KEY exception.
+        'keys' => ['APP_KEY', 'APP_PREVIOUS_KEYS', 'PASSWORD', 'SECRET', 'TOKEN', 'BEARER', 'VITE_*SECRET*', 'VITE_*PRIVATE*', 'MIX_*SECRET*', 'MIX_*PRIVATE*'],
         'patterns' => ['*_KEY', '*SECRET*', '*PASSWORD*', '*PASSWD*', '*_PASS', '*_PW', '*_PWD', '*_TOKEN', '*_TOKEN_*', '*_PRIVATE*', '*_DSN', '*_CREDENTIALS*', '*_SALT', '*_PASSPHRASE', '*_AUTH', '*_WEBHOOK*', '*APIKEY', '*_KEY_*', '*_BEARER', '*AUTH_HEADER*', '*_CONNECTION_STRING', '*_PAT'],
         'except' => ['*_PUBLIC_KEY', 'VITE_*_KEY', 'AUTH_PASSWORD_*', '*_TOKEN_TABLE', '*_TOKEN_TTL', '*_TOKEN_LIFETIME', '*_TOKEN_PREFIX', '*_KEY_PREFIX'],
         // Also treat a value as a secret, under any key name, when it has the shape of a well-known one:

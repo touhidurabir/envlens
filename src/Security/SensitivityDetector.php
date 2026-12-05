@@ -87,7 +87,8 @@ final class SensitivityDetector
             return true;
         }
 
-        $lower = strtolower(trim($value));
+        // A connection string is judged by its password, not by its user or database name.
+        $lower = strtolower(trim($this->credential($value) ?? $value));
 
         foreach ($this->isSecretValue($value) ? self::KNOWN_SECRET_FILLER_WORDS : self::PLACEHOLDER_WORDS as $word) {
             if (str_contains($lower, $word)) {

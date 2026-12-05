@@ -38,7 +38,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 - A name in `sensitive.keys` is now sensitive even when `sensitive.except` matches it.
 - The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
   names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`
-  and `*_PW`, and the exception `*_TOKEN_PREFIX`. **If you published the config, it keeps its old lists**: add these
+  and `*_PW`, the exception `*_TOKEN_PREFIX`, and the always-sensitive `VITE_*SECRET*`, `VITE_*PRIVATE*`, `MIX_*SECRET*` and
+  `MIX_*PRIVATE*`. **If you published the config, it keeps its old lists**: add these
   yourself. `sensitive.detect_values` and `sensitive.frontend` default to on even when a published config lacks them.
 - A value in a known secret format is no longer treated as filler because it contains a word such as `abcdef`. Only
   `example`, `your`, `placeholder`, `replace` and `change` still mark one as filler (AWS's `AKIA...EXAMPLE`).

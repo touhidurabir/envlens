@@ -214,3 +214,20 @@ it('never runs a program the repository configures as fsmonitor', function () {
 
     expect(file_exists($marker))->toBeFalse();
 })->skip(! posixPermissions(), 'needs a POSIX shell script');
+
+it('cannot be made to skip env files by a path that looks like a record separator', function () {
+    $zero = str_repeat('0', 40);
+    [$a, $b, $c] = [str_repeat('a', 40), str_repeat('b', 40), str_repeat('c', 40)];
+    $commit = str_repeat('1', 40);
+    $out = "\x01{$commit} 2026-01-02T03:04:05+00:00\0\n"
+        .":000000 100644 {$zero} {$a} A\0x\x01".str_repeat('9', 40)." 2026-01-01T00:00:00+00:00.env\0"
+        .":000000 100644 {$zero} {$b} A\0zz.env\0"
+        .":000000 100644 {$zero} {$c} A\0:000000 100644 fake.env\0";
+
+    $factory = new Factory;
+    $factory->fake(['*' => $factory->result($out)]);
+    $history = (new Git($factory))->history('/tmp');
+
+    expect(array_column($history, 'blob'))->toBe([$a, $b, $c])
+        ->and(array_unique(array_column($history, 'commit')))->toBe([$commit]);
+});

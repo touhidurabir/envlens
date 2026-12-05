@@ -145,29 +145,36 @@ final class Git
             return null;
         }
 
+        // Read NUL-separated tokens in order: a header token ("\x01<id> <date>") starts a commit, and each
+        // ":<old mode> <new mode> <old id> <new id> <status>" token is followed by exactly one path token.
+        // Paths are taken by position, so no file name can pose as a header or a record.
+        $tokens = explode("\0", $result->output());
         $versions = [];
+        $commit = '';
+        $date = '';
 
-        foreach (explode("\x01", $result->output()) as $chunk) {
-            $fields = explode("\0", ltrim($chunk));
-            [$commit, $date] = array_pad(explode(' ', array_shift($fields), 2), 2, '');
+        for ($i = 0, $count = count($tokens); $i < $count; $i++) {
+            $token = ltrim($tokens[$i], "\n");
 
-            // A \x01 inside a path splits a record; the piece that follows is not a commit.
-            if (preg_match(self::OBJECT_ID, $commit) !== 1) {
+            if (preg_match('/^\x01([0-9a-f]{40}|[0-9a-f]{64}) (\S+)$/', $token, $header) === 1) {
+                [, $commit, $date] = $header;
+
                 continue;
             }
 
-            // The rest alternates ":<old mode> <new mode> <old sha> <new sha> <status>" and a path.
-            for ($i = 0; $i + 1 < count($fields); $i += 2) {
-                $meta = explode(' ', ltrim($fields[$i], "\n:"));
-                $path = $fields[$i + 1];
-                $blob = $meta[3] ?? '';
-
-                if (count($meta) < 5 || preg_match(self::OBJECT_ID, $blob) !== 1 || trim($blob, '0') === '' || self::isEncrypted($path)) {
-                    continue;
-                }
-
-                $versions[] = ['commit' => $commit, 'date' => $date, 'path' => $path, 'blob' => $blob];
+            if ($commit === '' || ! str_starts_with($token, ':') || $i + 1 >= $count) {
+                continue;
             }
+
+            $meta = explode(' ', substr($token, 1));
+            $path = $tokens[++$i];
+            $blob = $meta[3] ?? '';
+
+            if (count($meta) !== 5 || preg_match(self::OBJECT_ID, $blob) !== 1 || trim($blob, '0') === '' || self::isEncrypted($path)) {
+                continue;
+            }
+
+            $versions[] = ['commit' => $commit, 'date' => $date, 'path' => $path, 'blob' => $blob];
         }
 
         return $versions;

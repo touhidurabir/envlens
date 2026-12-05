@@ -876,7 +876,7 @@ install it as a regular dependency to run it on the server itself.
 | `files.example` | `.env.example` | Default example file for every command (`target` argument, `--example`). |
 | `required` | `[]` | Globs of keys you declare required, in addition to the keys listed in the example file (see [Required keys](#required-keys)). |
 | `optional` | `POSTMARK_API_KEY`, `RESEND_API_KEY` | Globs of keys that are never required, even when the example file lists them, and that `env:audit --ci` doesn't ask the example to list. `required` beats this. |
-| `sensitive.keys` | `APP_KEY`, `APP_PREVIOUS_KEYS`, `PASSWORD`, `SECRET`, `TOKEN`, `BEARER` | Key names (or globs) that are always sensitive, even when `except` matches them. Add a key here to force it. |
+| `sensitive.keys` | `APP_KEY`, `APP_PREVIOUS_KEYS`, `PASSWORD`, `SECRET`, `TOKEN`, `BEARER`, `VITE_*SECRET*`, `VITE_*PRIVATE*`, `MIX_*SECRET*`, `MIX_*PRIVATE*` | Key names (or globs) that are always sensitive, even when `except` matches them. Add a key here to force it. The frontend globs keep `VITE_STRIPE_SECRET_KEY` sensitive despite the `VITE_*_KEY` exception. |
 | `sensitive.patterns` | `*_KEY`, `*SECRET*`, `*PASSWORD*`, `*PASSWD*`, `*_PASS`, `*_PW`, `*_PWD`, `*_TOKEN`, `*_TOKEN_*`, `*_PRIVATE*`, `*_DSN`, `*_CREDENTIALS*`, `*_SALT`, `*_PASSPHRASE`, `*_AUTH`, `*_WEBHOOK*`, `*APIKEY`, `*_KEY_*`, `*_BEARER`, `*AUTH_HEADER*`, `*_CONNECTION_STRING`, `*_PAT` | Case-insensitive globs for sensitive keys. A value that is a connection string with credentials (`scheme://user:password@host`) also makes its key sensitive. |
 | `sensitive.except` | `*_PUBLIC_KEY`, `VITE_*_KEY`, `AUTH_PASSWORD_*`, `*_TOKEN_TABLE`, `*_TOKEN_TTL`, `*_TOKEN_LIFETIME`, `*_TOKEN_PREFIX`, `*_KEY_PREFIX` | Globs exempted from `patterns`. Add publishable keys you're happy to expose here, such as `STRIPE_KEY` or `PUSHER_APP_KEY`. |
 | `sensitive.detect_values` | `true` | Also treat a value as a secret, under any key name, when it has a well-known format: a PEM private key, Stripe, GitHub, AWS, Slack, Google, OpenAI, Anthropic, SendGrid, a JWT, or a connection string with `Password=` or `AccountKey=`. |
@@ -894,7 +894,7 @@ install it as a regular dependency to run it on the server itself.
 | `generate.skip_defaults` | `APP_ENV`, `APP_DEBUG` | Keys that `env:generate` and `env:sync` never fill with a config default (so an example never says `APP_ENV=production`). |
 | `production_environments` | `['production']` | Environment names treated as production by the guard. |
 | `ci.allow_values` | `[]` | Globs of keys whose value in the example file is intended, so it isn't reported as `example-secret`. |
-| `ci.allow_files` | `.env.testing`, `.env.dusk*`, `.env.ci` | Globs of committed env files whose values are intended (a test `APP_KEY`, for example), matched against the path or the file name. Neither the tracked-file check nor `--git-history` reports them. Set it to `[]` to check them too. |
+| `ci.allow_files` | `.env.testing`, `.env.dusk*`, `.env.ci` | Globs of committed env files whose values are intended (a test `APP_KEY`, for example), matched against the path or the file name. Neither the tracked-file check nor `--git-history` reports them, **even a real secret**, so keep production values out of those files. Set it to `[]` to check them too. |
 
 All commands accept `--path=` to point at another project base path; file arguments resolve relative to it.
 Exit codes: `0` ok, `1` problems found (`--strict`, `--fail-on`, a failed rule, an unknown key in `env:explain`) or an action was
