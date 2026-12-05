@@ -736,6 +736,7 @@ final class EnvAnalyzer
             $state = match (true) {
                 $current === null => '',
                 $inUse => ', still in use',
+                $now === null || $now === '' => ', not in '.$this->label($current).' now',
                 default => ', changed since',
             };
 
