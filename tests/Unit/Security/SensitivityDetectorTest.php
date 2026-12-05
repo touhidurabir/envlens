@@ -166,3 +166,44 @@ it('can turn value detection off', function () {
         ->and($detector->isPlaceholder($token))->toBeTrue()
         ->and($detector->isSensitive('DB_URL', 'mysql://root:pw@db/app'))->toBeTrue();
 });
+
+it('treats documentation and filler credentials as placeholders', function (string $value) {
+    expect(defaultDetector()->isPlaceholder($value))->toBeTrue();
+})->with([
+    'aws docs key' => 'AKIA'.'IOSFODNN7EXAMPLE',
+    'openai filler' => 's'.'k-your-openai-api-key-goes-here-1234',
+    'ado filler password' => 'Server=db;User Id=sa;Pass'.'word=password;',
+    'postgres default url' => 'postgres://postgres:postgres@localhost/app',
+    'rabbitmq default url' => 'amqp://guest:guest@localhost:5672',
+    'url with referenced password' => 'mysql://root:${DB_PASSWORD}@db/app',
+    'short number' => '8',
+    'six digits' => '604800',
+]);
+
+it('does not let filler shapes hide a literal credential', function (string $value) {
+    expect(defaultDetector()->isPlaceholder($value))->toBeFalse()
+        ->and(defaultDetector()->isFiller($value))->toBeFalse();
+})->with([
+    'pem inside json' => '{"type":"service_account","private_key":"-----BEGIN '.'PRIVATE KEY-----\nMIIE"}',
+    'url with a real password and a referenced host' => 'postgres://app:Tr0ub4dor-real@${DB_HOST}/app',
+    'seven digits' => '1234567',
+]);
+
+it('recognises more token formats', function (string $value) {
+    expect(defaultDetector()->isKnownSecret($value))->toBeTrue();
+})->with([
+    'gitlab' => 'gl'.'pat-'.str_repeat('aB3', 7),
+    'slack app token' => 'xa'.'pp-1-A0123456789-0123456789012-'.str_repeat('ab12', 8),
+    'slack webhook' => 'https://hooks.slack.com/services/'.'T0123ABCD/B0123ABCD/'.str_repeat('aB3', 8),
+]);
+
+it('stays fast on huge adversarial values', function () {
+    $detector = defaultDetector();
+    $start = microtime(true);
+
+    $detector->isSensitive('X', str_repeat('-eyJaaaaaaaa', 90000));
+    $detector->isSensitive('X', 'a://'.str_repeat('a', 400000));
+    $detector->isPlaceholder(str_repeat('-eyJaaaaaaaa', 90000));
+
+    expect(microtime(true) - $start)->toBeLessThan(2.0);
+});
