@@ -313,8 +313,9 @@ checks are skipped.
   was committed anyway is still caught.
 - **`env-not-ignored`:** nothing is committed yet, but `.env` isn't in `.gitignore`.
 - **Other tracked env files** (`.env.production`, `.env.backup`, `docker/app.env`, but not `vendor/`, `node_modules/` or
-  `*.encrypted`) are read as committed, not as they are on disk, and checked like the example file. Filler such as
-  `DB_PASSWORD=password` in a committed `.env.testing` doesn't count.
+  `*.encrypted`) are read as committed, not as they are on disk, and checked like the example file. Files in
+  `ci.allow_files` (by default `.env.testing`, `.env.dusk*` and `.env.ci`, which teams commit with a test `APP_KEY`)
+  are skipped.
 
 #### `--git-history`
 
@@ -888,6 +889,7 @@ install it as a regular dependency to run it on the server itself.
 | `generate.skip_defaults` | `APP_ENV`, `APP_DEBUG` | Keys that `env:generate` and `env:sync` never fill with a config default (so an example never says `APP_ENV=production`). |
 | `production_environments` | `['production']` | Environment names treated as production by the guard. |
 | `ci.allow_values` | `[]` | Globs of keys whose value in the example file is intended, so it isn't reported as `example-secret`. |
+| `ci.allow_files` | `.env.testing`, `.env.dusk*`, `.env.ci` | Globs of committed env files whose values are intended (a test `APP_KEY`, for example), matched against the path or the file name. Neither the tracked-file check nor `--git-history` reports them. Set it to `[]` to check them too. |
 
 All commands accept `--path=` to point at another project base path; file arguments resolve relative to it.
 Exit codes: `0` ok, `1` problems found (`--strict`, `--fail-on`, a failed rule, an unknown key in `env:explain`) or an action was

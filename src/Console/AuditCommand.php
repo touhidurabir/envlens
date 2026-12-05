@@ -15,6 +15,7 @@ use Touhidurabir\EnvLens\Exceptions\InvalidBaseline;
 use Touhidurabir\EnvLens\Scanning\UsageSource;
 use Touhidurabir\EnvLens\Support\CiEnvironment;
 use Touhidurabir\EnvLens\Support\Git;
+use Touhidurabir\EnvLens\Support\Glob;
 
 use function Termwind\render;
 use function Termwind\renderUsing;
@@ -25,6 +26,9 @@ final class AuditCommand extends EnvLensCommand
 
     /** How many steps "Fix first" lists before pointing at the findings. */
     private const STEPS = 5;
+
+    /** envlens.ci.allow_files when a config published before 1.2 lacks it (the merge is shallow). */
+    private const ALLOW_FILES = ['.env.testing', '.env.dusk*', '.env.ci'];
 
     protected $signature = 'env:audit
         {--file= : Env file to audit (default: envlens.files.source)}
@@ -178,7 +182,7 @@ final class AuditCommand extends EnvLensCommand
 
         // The env file is reported above, and the example file by the audit itself.
         $skip = [$relative, $this->relativePath((string) $example->path())];
-        $others = array_values(array_diff($git->trackedEnvFiles($base) ?? [], $skip));
+        $others = array_values(array_filter(array_diff($git->trackedEnvFiles($base) ?? [], $skip), fn (string $p): bool => ! $this->allowedFile($p)));
 
         // ":./path" is relative to $base; a bare ":path" would be relative to the repository root.
         foreach ($git->read($base, array_map(static fn (string $p): string => ':./'.$p, $others)) as $spec => $contents) {
@@ -187,6 +191,14 @@ final class AuditCommand extends EnvLensCommand
         }
 
         return $findings === [] ? $report : new AuditReport($report->usagesByFile, [...$report->findings, ...$findings], $report->baselined);
+    }
+
+    /** A committed env file whose values are intended (envlens.ci.allow_files), such as `.env.testing`. */
+    private function allowedFile(string $relative): bool
+    {
+        $globs = array_map(strval(...), (array) config('envlens.ci.allow_files', self::ALLOW_FILES));
+
+        return Glob::matchesAny($globs, $relative) || Glob::matchesAny($globs, basename($relative));
     }
 
     /** --git-history was asked for explicitly, so it must not pass silently without a repository. */
@@ -223,6 +235,7 @@ final class AuditCommand extends EnvLensCommand
             return null;
         }
 
+        $versions = array_values(array_filter($versions, fn (array $v): bool => ! $this->allowedFile($v['path'])));
         $analyzer = $this->lens()->analyzer();
         $blobs = array_values(array_unique(array_column($versions, 'blob')));
         $contents = $git->read($base, $blobs, null);

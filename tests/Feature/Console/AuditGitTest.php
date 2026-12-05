@@ -119,3 +119,25 @@ it('checks the right files when the app is a subdirectory of the repository', fu
         ->and(array_column($secrets, 'detail'))->toBe(['.env.production:1'])
         ->and($secrets[0]['file'])->toBe($app.'/.env.production');
 });
+
+it('does not check committed test env files that ci.allow_files lists', function () {
+    $key = 'APP_KEY=base64:'.base64_encode(str_repeat('k', 32))."\n";
+    $path = gitRepo(['.gitignore' => ".env\n", '.env.testing' => $key, '.env.dusk.local' => $key, 'tests/.env.ci' => $key, '.env.staging' => $key]);
+    git($path, 'add', '-f', '.env.testing', '.env.dusk.local', 'tests/.env.ci', '.env.staging');
+
+    $where = array_column(findingsCoded(auditJson(['--path' => $path, '--ci' => true]), 'example-secret'), 'detail');
+    expect($where)->toBe(['.env.staging:1']);
+
+    config(['envlens.ci.allow_files' => []]);
+    $where = array_column(findingsCoded(auditJson(['--path' => $path, '--ci' => true]), 'example-secret'), 'detail');
+    expect($where)->toEqualCanonicalizing(['.env.testing:1', '.env.dusk.local:1', '.env.ci:1', '.env.staging:1']);
+});
+
+it('keeps the default allow-list for a config published before 1.2', function () {
+    $key = 'APP_KEY=base64:'.base64_encode(str_repeat('k', 32))."\n";
+    $path = gitRepo(['.gitignore' => ".env\n", '.env.testing' => $key]);
+    git($path, 'add', '-f', '.env.testing');
+    config(['envlens.ci' => ['allow_values' => []]]);
+
+    expect(findingsCoded(auditJson(['--path' => $path, '--ci' => true]), 'example-secret'))->toBe([]);
+});

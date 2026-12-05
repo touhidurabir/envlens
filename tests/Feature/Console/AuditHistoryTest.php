@@ -167,3 +167,11 @@ it('says the history is incomplete when some versions could not be read', functi
     expect(array_column($found, 'code'))->toBe(['history-incomplete'])
         ->and($found[0]['message'])->toContain('1 version of an env file could not be read');
 });
+
+it('leaves committed test env files that ci.allow_files lists out of the history check', function () {
+    $path = gitRepo(['.gitignore' => ".env\n", '.env.testing' => 'APP_KEY=base64:'.base64_encode(str_repeat('k', 32))."\n"], 'stock-13');
+    git($path, 'add', '-f', '.env.testing', 'config', '.env.example', '.gitignore');
+    git($path, 'commit', '-qm', 'test env');
+
+    expect(historyFindings(['--path' => $path, '--ci' => true]))->toBe([]);
+});

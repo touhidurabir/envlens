@@ -47,6 +47,11 @@ return [
     // Keys that never get a config-default placeholder in env:generate / env:sync.
     'generate' => ['skip_defaults' => ['APP_ENV', 'APP_DEBUG']],
     'production_environments' => ['production'],
-    // Keys whose non-empty value in the example file is intended, so it is not reported as example-secret.
-    'ci' => ['allow_values' => []],
+    'ci' => [
+        // Keys whose non-empty value in the example file is intended, so it is not reported as example-secret.
+        'allow_values' => [],
+        // Committed env files whose values are intended (test and CI env files with a generated APP_KEY), so
+        // neither example-secret nor --git-history checks them. Globs, matched against the path or file name.
+        'allow_files' => ['.env.testing', '.env.dusk*', '.env.ci'],
+    ],
 ];
