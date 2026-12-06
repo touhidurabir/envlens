@@ -34,6 +34,12 @@ final readonly class Plan implements JsonSerializable
         return $this->ofType(ChangeType::Remove);
     }
 
+    /** @return list<Change> */
+    public function updates(): array
+    {
+        return $this->ofType(ChangeType::Update);
+    }
+
     /**
      * The value is deliberately never serialized.
      *

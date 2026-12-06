@@ -8,4 +8,5 @@ enum ChangeType: string
 {
     case Add = 'add';
     case Remove = 'remove';
+    case Update = 'update';
 }

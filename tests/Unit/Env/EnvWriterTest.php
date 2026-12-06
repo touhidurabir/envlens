@@ -294,3 +294,62 @@ it('keeps a section heading after a blank line', function (): void {
 
     expect(writer()->apply(EnvFile::fromString("A=1\n\n# Section\nB=2\nC=3\n"), $plan)->toString())->toBe("A=1\n\n# Section\nC=3\n");
 });
+
+function updatePlan(string $key, string $value): Plan
+{
+    return new Plan([new Change(ChangeType::Update, $key, $value)]);
+}
+
+it('updates a value in place, keeping its position', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=2\nC=3\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\nC=3\n")->and($out->get('B'))->toBe('x');
+});
+
+it('keeps the export prefix and an inline comment on update', function (): void {
+    $out = writer()->apply(EnvFile::fromString("export B=2 # note\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("export B=x # note\n");
+});
+
+it('keeps an inline comment after a quoted value', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=\"a b\" # note\n"), updatePlan('B', 'c d'));
+
+    expect($out->toString())->toBe("B=\"c d\" # note\n");
+});
+
+it('does not treat a hash inside a quoted value as a comment', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=\"a # b\"\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("B=x\n");
+});
+
+it('replaces a multiline quoted value whole', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=\"l1\nl2\"\nC=3\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\nC=3\n");
+});
+
+it('keeps CRLF line endings on update', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\r\nB=2\r\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\r\nB=x\r\n");
+});
+
+it('keeps a last line without a newline unterminated', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=2"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x");
+});
+
+it('formats the updated value with formatValue', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=2\n"), updatePlan('B', 'a#b'));
+
+    expect($out->toString())->toBe("B=\"a#b\"\n")->and($out->get('B'))->toBe('a#b');
+});
+
+it('updates a key written with no equals sign', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\n");
+});

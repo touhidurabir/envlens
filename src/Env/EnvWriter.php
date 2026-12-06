@@ -28,6 +28,10 @@ final class EnvWriter
         $eol = $file->eol();
         $lines = $file->lines();
 
+        foreach ($plan->updates() as $change) {
+            $lines = $this->update($lines, $change);
+        }
+
         foreach ($plan->removes() as $change) {
             $lines = $this->remove($lines, $change->key);
         }
@@ -209,6 +213,70 @@ final class EnvWriter
         }
 
         return array_values(array_filter($lines, static fn (int $i): bool => ! isset($drop[$i]), ARRAY_FILTER_USE_KEY));
+    }
+
+    /**
+     * Rewrite the assignment phpdotenv reads (the last one) in place, keeping its `export` prefix, the spacing
+     * before `=`, a trailing inline comment and the line's own ending. A multiline value is replaced whole.
+     *
+     * @param  list<EnvLine>  $lines
+     * @return list<EnvLine>
+     */
+    private function update(array $lines, Change $change): array
+    {
+        $at = null;
+        foreach ($lines as $i => $line) {
+            if ($line->type === EnvEntryType::Key && $line->key === $change->key) {
+                $at = $i;
+            }
+        }
+
+        if ($at === null) {
+            return $lines;
+        }
+
+        $line = $lines[$at];
+        $eol = str_ends_with($line->raw, "\r\n") ? "\r\n" : (str_ends_with($line->raw, "\n") ? "\n" : '');
+        $text = substr($line->raw, 0, strlen($line->raw) - strlen($eol));
+        $comment = '';
+
+        if (preg_match('/^(?:\xEF\xBB\xBF)?\s*(?:export\s+)?[A-Za-z0-9_][A-Za-z0-9_.]*\s*=/', $text, $m) === 1) {
+            $head = $m[0];
+            $comment = $this->inlineComment(ltrim(substr($text, strlen($head)), " \t"));
+        } else {
+            $head = rtrim($text).'=';
+        }
+
+        $raw = $head.self::formatValue($change->value).$comment.$eol;
+        array_splice($lines, $at, 1, [new EnvLine(EnvEntryType::Key, $raw, $line->line, $line->key, $change->value, $line->exported)]);
+
+        return $lines;
+    }
+
+    /** The ` # comment` after a value (with its leading whitespace), or ''. */
+    private function inlineComment(string $value): string
+    {
+        $quote = $value[0] ?? '';
+
+        if ($quote === '"' || $quote === "'") {
+            for ($j = 1, $len = strlen($value); $j < $len; $j++) {
+                if ($quote === '"' && $value[$j] === '\\') {
+                    $j++;
+
+                    continue;
+                }
+
+                if ($value[$j] === $quote) {
+                    $after = substr($value, $j + 1);
+
+                    return preg_match('/^[ \t]+#/', $after) === 1 ? rtrim($after, "\r\n") : '';
+                }
+            }
+
+            return '';
+        }
+
+        return preg_match('/[ \t]+#.*$/s', $value, $m) === 1 ? $m[0] : '';
     }
 
     /**
