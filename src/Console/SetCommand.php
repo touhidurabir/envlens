@@ -15,6 +15,7 @@ use Touhidurabir\EnvLens\Validation\EnvValues;
 use Touhidurabir\EnvLens\Validation\RuleSet;
 use Touhidurabir\EnvLens\Validation\ValidationFailure;
 
+use function Laravel\Prompts\multiselect;
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\text;
 
@@ -122,7 +123,7 @@ final class SetCommand extends EnvLensCommand
         $after = $writer->apply($target, new Plan([$change]));
 
         if (! $this->isExample($path)) {
-            $failure = $this->ruleFailure($key, $after, $secret);
+            $failure = $this->ruleFailure($key, $after, $secret, $fileName);
 
             if (is_int($failure)) {
                 return $failure;
@@ -156,6 +157,19 @@ final class SetCommand extends EnvLensCommand
 
         if (! $this->wantsJson()) {
             $this->report($change, $fileName, (string) $current, $secret, $dryRun);
+        }
+
+        if ($added && ! $dryRun && $this->input->isInteractive()) {
+            $others = $this->offerOtherFiles($setter, $key, $value, $secret, $path, $production);
+
+            if (is_int($others)) {
+                return $others;
+            }
+
+            if ($others !== []) {
+                $this->line("  Also added {$key} to ".implode(', ', $others).'.');
+                $missing = array_values(array_diff($missing, $others));
+            }
         }
 
         return $this->finish($key, $fileName, $added ? 'added' : 'updated', $secret, $dryRun, $backup, $missing);
@@ -196,12 +210,20 @@ final class SetCommand extends EnvLensCommand
             return $answer === '' ? $this->refuse('cancelled', 'No value entered; nothing changed.') : $answer;
         }
 
-        // A production secret for the app's own env file is typed twice, like a password change.
+        return $this->secretPrompt("Value for {$key} (hidden)", $twice, false);
+    }
+
+    /**
+     * A hidden prompt. A production secret for the app's own env file is typed twice, like a password change.
+     * An empty answer cancels, unless $allowEmpty.
+     */
+    private function secretPrompt(string $label, bool $twice, bool $allowEmpty): string|int
+    {
         for ($attempt = 1; $attempt <= ($twice ? 3 : 1); $attempt++) {
-            $answer = password("Value for {$key} (hidden)");
+            $answer = password($label);
 
             if ($answer === '') {
-                return $this->refuse('cancelled', 'No value entered; nothing changed.');
+                return $allowEmpty ? '' : $this->refuse('cancelled', 'No value entered; nothing changed.');
             }
 
             if (! $twice || password('Type it again to confirm') === $answer) {
@@ -215,10 +237,91 @@ final class SetCommand extends EnvLensCommand
     }
 
     /**
+     * After a new key is written: let the person add it to the project's other env files that lack it. Every
+     * value is asked for and checked first; in production one confirmation covers them all; then each file is
+     * written with its own backup. Returns the names written, or an exit code when it stops.
+     *
+     * @return list<string>|int
+     */
+    private function offerOtherFiles(KeySetter $setter, string $key, string $value, bool $secret, string $targetPath, bool $production): array|int
+    {
+        $byName = [];
+        foreach ($setter->otherFiles($this->basePath(), $targetPath, $key) as $path) {
+            if (EnvFile::fromPath($path)->syntaxErrors() === []) {
+                $byName[$this->relativePath($path)] = $path;
+            }
+        }
+
+        if ($byName === []) {
+            return [];
+        }
+
+        // The example first, then the app's own env file, then the rest by name.
+        uksort($byName, fn (string $a, string $b): int => [$this->rank($byName[$a]), $a] <=> [$this->rank($byName[$b]), $b]);
+        $names = array_keys($byName);
+
+        /** @var list<string> $chosen */
+        $chosen = array_values(array_map(strval(...), multiselect("Also add {$key} to which files?", array_combine($names, $names), default: [])));
+        $writer = $this->lens()->writer();
+        $planned = [];
+
+        foreach ($chosen as $name) {
+            $path = $byName[$name];
+
+            if ($this->isExample($path)) {
+                $fileValue = $secret ? '' : ($this->confirm("Copy the value to {$name}?", false) ? $value : '');
+            } else {
+                $fileValue = $secret
+                    ? $this->secretPrompt("Value for {$key} in {$name} (hidden)", $production && $this->isLiveEnv($path), true)
+                    : text("Value for {$key} in {$name}", default: $value);
+
+                if (is_int($fileValue)) {
+                    return $fileValue;
+                }
+            }
+
+            $after = $writer->apply(EnvFile::fromPath($path), new Plan([new Change(ChangeType::Add, $key, $fileValue)]));
+
+            if (! $this->isExample($path)) {
+                $failure = $this->ruleFailure($key, $after, $secret, $name);
+
+                if (is_int($failure)) {
+                    return $failure;
+                }
+            }
+
+            $planned[$name] = [$path, $after];
+        }
+
+        if ($planned === []) {
+            return [];
+        }
+
+        if ($production && ! $this->confirm("Add {$key} to ".implode(', ', array_keys($planned)).'? This is production.', false)) {
+            return $this->refuse('cancelled', "{$key} was not added to the other files.");
+        }
+
+        foreach ($planned as $name => [$path, $after]) {
+            $backup = $writer->write($path, $after, $this->backupDir());
+
+            if ($backup !== null) {
+                $this->line("  Backup of {$name}: ".$this->relativePath($backup));
+            }
+        }
+
+        return array_keys($planned);
+    }
+
+    private function rank(string $path): int
+    {
+        return $this->isExample($path) ? 0 : ($this->isLiveEnv($path) ? 1 : 2);
+    }
+
+    /**
      * The env:validate rules for $key, run against the file as it would be after the change. A failing rule from
      * the rules file refuses (exit code); a failing inferred check is a warning (null).
      */
-    private function ruleFailure(string $key, EnvFile $after, bool $secret): ?int
+    private function ruleFailure(string $key, EnvFile $after, bool $secret, string $fileName): ?int
     {
         $rulesPath = $this->resolve(RuleSet::FILE);
 
@@ -246,7 +349,7 @@ final class SetCommand extends EnvLensCommand
                 continue;
             }
 
-            return $this->refuse('rule-failed', "{$key} fails the rule in ".RuleSet::FILE." ({$why}). Nothing changed.");
+            return $this->refuse('rule-failed', "{$key} in {$fileName} fails the rule in ".RuleSet::FILE." ({$why}). Nothing changed there.");
         }
 
         return null;

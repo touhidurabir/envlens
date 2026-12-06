@@ -67,6 +67,7 @@ it('asks once for a new key in production too', function () {
 
     $this->artisan('env:set', ['key' => 'APP_URL', 'value' => 'https://x.test', '--force' => true, '--path' => $path])
         ->expectsConfirmation('Add APP_URL to .env as https://x.test? This is production.', 'yes')
+        ->expectsChoice('Also add APP_URL to which files?', [], ['.env.example' => '.env.example', '.env.staging' => '.env.staging'])
         ->assertExitCode(0);
 
     expect(EnvFile::fromPath($path.'/.env')->get('APP_URL'))->toBe('https://x.test');
@@ -79,6 +80,7 @@ it('asks for a secret twice for the live file in production', function () {
         ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Prod-Pa55-word')
         ->expectsQuestion('Type it again to confirm', 'Prod-Pa55-word')
         ->expectsConfirmation('Add DB_PASSWORD to .env (value hidden)? This is production.', 'yes')
+        ->expectsChoice('Also add DB_PASSWORD to which files?', [], ['.env.staging' => '.env.staging'])
         ->doesntExpectOutputToContain('Prod-Pa55-word')
         ->assertExitCode(0);
 
@@ -109,6 +111,7 @@ it('accepts a match on the second try', function () {
         ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Same-Value-1')
         ->expectsQuestion('Type it again to confirm', 'Same-Value-1')
         ->expectsConfirmation('Add DB_PASSWORD to .env (value hidden)? This is production.', 'yes')
+        ->expectsChoice('Also add DB_PASSWORD to which files?', [], ['.env.staging' => '.env.staging'])
         ->assertExitCode(0);
 });
 
@@ -118,6 +121,7 @@ it('asks for a secret once for another file in production', function () {
     $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--file' => '.env.staging', '--force' => true, '--path' => $path])
         ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Stage-Pa55')
         ->expectsConfirmation('Add DB_PASSWORD to .env.staging (value hidden)? This is production.', 'yes')
+        ->expectsChoice('Also add DB_PASSWORD to which files?', [], ['.env' => '.env'])
         ->assertExitCode(0);
 });
 
@@ -129,4 +133,17 @@ it('allows --dry-run in production with no terminal', function () {
 
     expect($data['data']['dry_run'])->toBeTrue()
         ->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+});
+
+it('confirms the other files once in production before writing any', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--force' => true, '--path' => $path])
+        ->expectsConfirmation('Add REPORTS_BUCKET to .env as b? This is production.', 'yes')
+        ->expectsChoice('Also add REPORTS_BUCKET to which files?', ['.env.staging'], ['.env.example' => '.env.example', '.env.staging' => '.env.staging'])
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.staging', 'sb')
+        ->expectsConfirmation('Add REPORTS_BUCKET to .env.staging? This is production.', 'no')
+        ->assertExitCode(1);
+
+    expect(file_get_contents($path.'/.env.staging'))->toBe("APP_NAME=s\n");
 });

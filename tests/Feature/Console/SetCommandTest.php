@@ -191,6 +191,7 @@ it('asks for a normal value in a text prompt', function () {
 
     $this->artisan('env:set', ['key' => 'APP_URL', '--path' => $path])
         ->expectsQuestion('Value for APP_URL', 'http://typed.test')
+        ->expectsChoice('Also add APP_URL to which files?', [], ['.env.example' => '.env.example'])
         ->assertExitCode(0);
 
     expect(EnvFile::fromPath($path.'/.env')->get('APP_URL'))->toBe('http://typed.test');
@@ -345,4 +346,107 @@ it('exits 2 when the rules file is broken', function () {
     withRules($path, "'nope'");
 
     expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'y'])['error']['code'])->toBe('rules-file');
+});
+
+function checklistProject(): string
+{
+    $path = setProject("APP_NAME=x\n");
+    file_put_contents($path.'/.env.staging', "APP_NAME=s\n");
+    file_put_contents($path.'/.env.testing', "APP_NAME=t\n");
+
+    return $path;
+}
+
+const CHECKLIST = 'Also add REPORTS_BUCKET to which files?';
+const THREE_FILES = ['.env.example' => '.env.example', '.env.staging' => '.env.staging', '.env.testing' => '.env.testing'];
+
+it('offers the other env files after adding a key, example first, none chosen by default', function () {
+    $path = checklistProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--path' => $path])
+        ->expectsChoice(CHECKLIST, [], THREE_FILES)
+        ->assertExitCode(0);
+
+    expect(file_get_contents($path.'/.env.staging'))->toBe("APP_NAME=s\n");
+});
+
+it('adds the key to the example empty unless the value is copied', function (string $answer, string $expected) {
+    $path = checklistProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--path' => $path])
+        ->expectsChoice(CHECKLIST, ['.env.example'], THREE_FILES)
+        ->expectsConfirmation('Copy the value to .env.example?', $answer)
+        ->assertExitCode(0);
+
+    expect(file_get_contents($path.'/.env.example'))->toContain($expected);
+})->with([['no', "REPORTS_BUCKET=\n"], ['yes', "REPORTS_BUCKET=b\n"]]);
+
+it('adds a secret to the example empty without asking', function () {
+    $path = checklistProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_SECRET', '--new' => true, '--path' => $path])
+        ->expectsQuestion('Value for REPORTS_SECRET (hidden)', 'Typed-Secret-1')
+        ->expectsChoice('Also add REPORTS_SECRET to which files?', ['.env.example'], THREE_FILES)
+        ->assertExitCode(0);
+
+    expect(file_get_contents($path.'/.env.example'))->toContain("REPORTS_SECRET=\n")->not->toContain('Typed-Secret-1');
+});
+
+it('asks for the value in other files, defaulting to the value just set', function () {
+    $path = checklistProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--path' => $path])
+        ->expectsChoice(CHECKLIST, ['.env.staging', '.env.testing'], THREE_FILES)
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.staging', 'staging-bucket')
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.testing', '')
+        ->expectsOutputToContain('Also added REPORTS_BUCKET to .env.staging, .env.testing')
+        ->assertExitCode(0);
+
+    expect(EnvFile::fromPath($path.'/.env.staging')->get('REPORTS_BUCKET'))->toBe('staging-bucket')
+        ->and(EnvFile::fromPath($path.'/.env.testing')->get('REPORTS_BUCKET'))->toBe('');
+});
+
+it('offers .env after setting a key in another file, with a hidden prompt for a secret', function () {
+    $path = checklistProject();
+
+    $this->artisan('env:set', ['key' => 'REPORTS_SECRET', '--file' => '.env.staging', '--new' => true, '--path' => $path])
+        ->expectsQuestion('Value for REPORTS_SECRET (hidden)', 'Stage-Secret-1')
+        ->expectsChoice('Also add REPORTS_SECRET to which files?', ['.env'], ['.env.example' => '.env.example', '.env' => '.env', '.env.testing' => '.env.testing'])
+        ->expectsQuestion('Value for REPORTS_SECRET in .env (hidden)', 'Local-Secret-1')
+        ->doesntExpectOutputToContain('Local-Secret-1')
+        ->assertExitCode(0);
+
+    expect(EnvFile::fromPath($path.'/.env')->get('REPORTS_SECRET'))->toBe('Local-Secret-1');
+});
+
+it('writes none of the other files when one fails its rules', function () {
+    $path = checklistProject();
+    withRules($path, "['rules' => ['REPORTS_BUCKET' => 'alpha']]");
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--path' => $path])
+        ->expectsChoice(CHECKLIST, ['.env.staging', '.env.testing'], THREE_FILES)
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.staging', 'ok')
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.testing', 'not-alpha-1')
+        ->expectsOutputToContain('.env.testing')
+        ->assertExitCode(1);
+
+    expect(file_get_contents($path.'/.env.staging'))->toBe("APP_NAME=s\n")
+        ->and(EnvFile::fromPath($path.'/.env')->get('REPORTS_BUCKET'))->toBe('b');
+});
+
+it('shows no checklist without a terminal and lists the files still missing the key', function () {
+    $path = checklistProject();
+
+    $data = setJson($path, ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true]);
+
+    expect($data['data']['missing_in'])->toBe(['.env.example', '.env.staging', '.env.testing']);
+});
+
+it('shows no checklist when updating a key', function () {
+    $path = checklistProject();
+    file_put_contents($path.'/.env', "APP_NAME=x\nAPP_URL=http://a.test\n");
+
+    $this->artisan('env:set', ['key' => 'APP_URL', 'value' => 'http://b.test', '--path' => $path])
+        ->expectsConfirmation('Change APP_URL in .env from http://a.test to http://b.test?', 'yes')
+        ->assertExitCode(0);
 });
