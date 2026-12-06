@@ -9,6 +9,12 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 ## [1.2.0] - 2026-12-05
 
 ### Added
+- `env:set`: set one key losslessly with a backup. Secret values are typed in a hidden prompt or piped with
+  `--stdin`, never passed as an argument; unknown keys need `--new`; production writes need `--force` and a person at
+  a terminal.
+- `--json` on `env:sync`, `env:generate` and `env:cleanup`.
+- An agent skill and a Laravel Boost guideline (`resources/boost/`).
+- `env:skill`: installs the skill for Claude Code, Codex or Cursor without Boost, and offers Claude Code deny rules.
 - `env-tracked` and `env-not-ignored`: `env:audit` and `env:audit --ci` fail when git tracks the env file or doesn't
   ignore it. A file that is listed in `.gitignore` but was committed anyway counts as tracked. Skipped without git or a
   repository.

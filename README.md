@@ -15,16 +15,9 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Commands](#commands)
-  - [`env:keys`](#envkeys)
-  - [`env:compare`](#envcompare)
-  - [`env:audit`](#envaudit)
-    - [Git checks](#git-checks)
-    - [`--git-history`](#--git-history)
-  - [`env:explain`](#envexplain)
-  - [`env:generate`](#envgenerate)
-  - [`env:sync`](#envsync)
-  - [`env:cleanup`](#envcleanup)
-  - [`env:validate`](#envvalidate)
+  - Read: [`env:keys`](#envkeys) · [`env:compare`](#envcompare) · [`env:explain`](#envexplain)
+  - Check: [`env:audit`](#envaudit) ([Git checks](#git-checks), [`--git-history`](#--git-history)) · [`env:validate`](#envvalidate)
+  - Change: [`env:set`](#envset) · [`env:generate`](#envgenerate) · [`env:sync`](#envsync) · [`env:cleanup`](#envcleanup)
 - [CI setup](#ci-setup)
   - [Options](#options)
   - [What fails the pull request check](#what-fails-the-pull-request-check)
@@ -33,8 +26,12 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
 - [Configuration](#configuration)
   - [Required keys](#required-keys)
 - [Safety model](#safety-model)
+- [Using EnvLens with AI agents](#using-envlens-with-ai-agents)
+  - [Install the skill](#install-the-skill)
+  - [What agents can and can't do](#what-agents-can-and-cant-do)
+  - [Deny rules](#deny-rules)
+  - [Output in agent sessions](#output-in-agent-sessions)
 - [Using the services programmatically](#using-the-services-programmatically)
-- [Output in AI coding agents](#output-in-ai-coding-agents)
 - [Testing](#testing)
 - [License](#license)
 
@@ -69,6 +66,7 @@ php artisan env:keys              # what is in .env and who reads each key
 php artisan env:audit             # what is wrong, most important first
 php artisan env:explain DB_HOST   # everything about one key
 php artisan env:validate          # are the values acceptable? (no setup needed)
+php artisan env:set APP_URL https://app.test   # change one value, with a backup
 php artisan env:audit --ci        # the check to run on every pull request
 ```
 
@@ -86,11 +84,17 @@ To block pull requests and deploys on these checks, see [CI setup](#ci-setup).
 | [`env:sync`](#envsync) | add missing keys to a file, in either direction | yes |
 | [`env:cleanup`](#envcleanup) | remove keys a file shouldn't have (never ones the app reads) | yes |
 | [`env:validate`](#envvalidate) | check that values are acceptable, with rules you write or checks inferred from config | only `--init` |
+| [`env:set`](#envset) | set one key; secrets are typed in a hidden prompt, never passed as an argument | yes |
+| [`env:skill`](#install-the-skill) | install the agent skill for Claude Code, Codex or Cursor | skill files only |
 
 All commands share one look: a header line saying what is being done, a table, a legend where codes need
 explaining, and a summary. Write commands show exactly what they will write before writing, support `--dry-run`,
-and end with a `DONE` badge, the backup path and a `git diff` reminder. Sample output below comes from a demo app
+and end with a `DONE` badge, the backup path and a `git diff` reminder. Every command except `env:skill` takes
+`--json` (one JSON document, no prompts, secret values never included). Sample output below comes from a demo app
 and is abridged.
+
+On Symfony Console 8.2 and later, `php artisan list` hides every `env:*` command because Laravel has a command named
+plain `env`. They still run; `php artisan list env` shows them.
 
 ### `env:keys`
 
@@ -402,10 +406,43 @@ For a key that nothing reads and no env file defines, it says so, suggests simil
 (`Did you mean: STRIPE_SECRET?`) and exits 1. With `--json`, `data` has `status`, `resolves` (`value`, `empty`,
 `default` or `null`), `usages` (each with `overridden`), `dynamic`, `presence`, `findings` and `suggestions`.
 
+### `env:set`
+
+```bash
+php artisan env:set KEY [value] [--file=] [--new] [--stdin] [--sensitive] [--dry-run] [--json] [--force] [--path=]
+```
+
+Sets one key in `.env` (or `--file`). An existing key is changed in place, keeping its `export` prefix and inline
+comment; a new key lands next to keys with the same prefix. Every write makes a backup.
+
+```bash
+php artisan env:set APP_URL https://app.test       # a normal value
+php artisan env:set STRIPE_SECRET                  # a secret: typed in a hidden prompt
+op read "op://vault/stripe" | php artisan env:set STRIPE_SECRET --stdin   # or piped in
+php artisan env:set REPORTS_BUCKET reports --new   # a key nothing reads yet
+```
+
+| Check | What happens |
+|---|---|
+| The key is unknown (not in the file, the example, config or code) | Refused unless `--new`, with close names suggested (`STRIPE_SECRTE` → `STRIPE_SECRET`) |
+| The key is a secret (by name, by its new or current value, or `--sensitive`) | A value on the command line is refused, since it would end up in shell history and logs. Type it at the prompt or use `--stdin`. `""` (empty) is allowed. |
+| The value breaks a rule in `env.rules.php` | Refused. A failed check inferred from config only warns. |
+| The key already has a value | In a terminal you confirm `old → new` (secrets: just that it changes). Without a terminal it goes ahead, with a backup. |
+| A real-looking secret for the example file | Refused: the example is committed |
+| The file has a syntax error, or the key is defined twice | Refused: fix the file first |
+| Config is cached | A warning to run `php artisan config:clear` |
+
+After adding a new key in a terminal, it offers the project's other env files that lack it (the example first). The
+example gets an empty value for a secret, and the value only if you say so otherwise; other files ask for their own value.
+
+**In production** a write needs `--force` and a person at a terminal who confirms the change (default No). A secret
+for the app's own env file is typed twice. With no terminal (an agent, a script, CI) every write is refused, before
+any prompt; `--dry-run` still works.
+
 ### `env:generate`
 
 ```bash
-php artisan env:generate [target] [--source=] [--with-values] [--no-defaults] [--dry-run] [--force] [--path=]
+php artisan env:generate [target] [--source=] [--with-values] [--no-defaults] [--dry-run] [--force] [--json] [--path=]
 ```
 
 Creates `target` (default `files.example`) from the structure of `source` (default `files.source`) with values
@@ -463,7 +500,7 @@ DB_PASSWORD=
 ### `env:sync`
 
 ```bash
-php artisan env:sync [source] [target] [--with-values] [--no-defaults] [--dry-run] [--force] [--path=]
+php artisan env:sync [source] [target] [--with-values] [--no-defaults] [--dry-run] [--force] [--json] [--path=]
 ```
 
 Adds keys that are in the source (default `files.source`) but missing from the target (default `files.example`).
@@ -507,7 +544,7 @@ backup path relative to the project, and a reminder to review the file (`git dif
 ### `env:cleanup`
 
 ```bash
-php artisan env:cleanup [source] [target] [--unused] [--file=] [--vendor] [--dry-run] [--force] [--path=]
+php artisan env:cleanup [source] [target] [--unused] [--file=] [--vendor] [--dry-run] [--force] [--json] [--path=]
 ```
 
 Default (mirror) mode removes from `target` the keys that are absent from `source`. With `--unused` it removes keys
@@ -937,7 +974,10 @@ optional.
 - **Production guard.** It trips if the running app's environment **or** the target project's `.env` `APP_ENV` is
   listed in `production_environments`. In production `--reveal` and `--with-values` are refused, and write commands
   (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's
-  own env file (`files.source`) is never written. `--dry-run` always works.
+  own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
+  `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
+- **Secrets stay off the command line.** `env:set` refuses a secret value as an argument, and only writes files that
+  parse as env files, so it can't be pointed at other files.
 - **The app's own `.env` is protected everywhere.** `env:generate` never overwrites it (a generated file has no real
   values), `env:cleanup` never removes a key that config or code reads, and the hints of `env:sync` never suggest
   deleting keys from it.
@@ -950,6 +990,52 @@ optional.
   `0700` with its own `.gitignore` (`*` and `!.gitignore`), so backups are never committed. Turn backups off with
   `write.backup`.
 - **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
+
+## Using EnvLens with AI agents
+
+Agents such as Claude Code and Codex read `.env` with plain file tools, which sends your secrets to the model
+provider, and edit it with `sed`. EnvLens gives them a better path: masked `--json` output to read, and `env:set` to
+write, with secrets typed by you.
+
+### Install the skill
+
+The skill tells an agent which EnvLens command answers which question, and to leave `.env` itself alone.
+
+- **With [Laravel Boost](https://laravel.com/docs/boost):** run `php artisan boost:install` (or `boost:update`) and
+  pick EnvLens. Boost installs the skill and an always-loaded guideline for the agents you use.
+- **Without Boost:** run `php artisan env:skill`. It finds the agents the project uses and writes the skill to
+  `.claude/skills/`, `.agents/skills/` (Codex) or `.cursor/skills/`. Re-run it after upgrading EnvLens; a copy you
+  edited is kept unless `--force`. It then offers, defaulting to No, a short note in `CLAUDE.md`/`AGENTS.md` and the
+  [deny rules](#deny-rules). `--agent=claude|codex|cursor` skips detection.
+
+### What agents can and can't do
+
+| An agent can | An agent can't |
+|---|---|
+| Read keys, findings and comparisons with `--json`, secrets masked | See a secret value through EnvLens |
+| Set a normal value with `env:set KEY value` | Pass a secret on the command line: it asks you to run `php artisan env:set KEY` in a separate terminal |
+| Preview any write with `--dry-run --json` | Change any env file in production |
+
+Claude Code's `!` prefix has no terminal to type into, so secrets are entered in a separate terminal window.
+
+### Deny rules
+
+The skill is an instruction, not a sandbox: an agent with a shell can still `cat .env`. In Claude Code, deny rules
+block that for its own file tools:
+
+```json
+{ "permissions": { "deny": ["Read(./.env)", "Read(./.env.*)"] } }
+```
+
+`env:skill` offers to add them to `.claude/settings.json`. They are a safety net, not a guarantee: a program the
+agent runs (a test runner, a script) can still read the file.
+
+### Output in agent sessions
+
+Laravel 13 apps ship `laravel/pao`, which detects AI agents (Claude Code, Cursor, …) and compacts command output for
+them. That strips the table padding and the ✔/✘ icons, so EnvLens output looks squashed when an agent runs it. Your
+own terminal is unaffected. To see the real output from an agent session, prefix the command with `PAO_DISABLE=1`,
+or use `--json`.
 
 ## Using the services programmatically
 
@@ -978,13 +1064,6 @@ $keys = EnvLens::analyzer()->keys($env, $index);                // KeyReport: ro
 $explanation = EnvLens::analyzer()->explain('DB_HOST', ['.env' => $env, '.env.example' => $example], $index, $example);
 // Explanation: status, resolves (value|empty|default|null), usages, overridden, findings, suggestions
 ```
-
-## Output in AI coding agents
-
-Laravel 13 apps ship `laravel/pao`, which detects AI agents (Claude Code, Cursor, …) and compacts command output for
-them. That strips the table padding and the ✔/✘ icons, so EnvLens output looks squashed when an agent runs it. Your
-own terminal is unaffected. To see the real output from an agent session, prefix the command with `PAO_DISABLE=1`,
-or use `--json`.
 
 ## Testing
 
