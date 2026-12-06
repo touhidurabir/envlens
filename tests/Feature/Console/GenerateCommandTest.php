@@ -204,3 +204,34 @@ it('creates a missing app env file outside production, but never in production',
         ->assertExitCode(1);
     expect(is_file($path.'/.env'))->toBeFalse();
 });
+
+it('reports the generated keys as JSON, not the file text', function () {
+    $path = fixtureProject('basic');
+    unlink($path.'/.env.example');
+
+    Artisan::call('env:generate', ['--path' => $path, '--json' => true, '--dry-run' => true]);
+    $output = Artisan::output();
+    $data = json_decode($output, true)['data'];
+    $byKey = array_column($data['changes'], null, 'key');
+
+    expect($data)->toMatchArray(['source' => '.env', 'target' => '.env.example', 'dry_run' => true, 'written' => false])
+        ->and($byKey['DB_PASSWORD'])->toMatchArray(['action' => 'add', 'value' => null, 'sensitive' => true])
+        ->and($output)->not->toContain('supersecret')->not->toContain('# Application')
+        ->and(is_file($path.'/.env.example'))->toBeFalse();
+});
+
+it('refuses to overwrite with --json unless --force', function () {
+    $path = fixtureProject('basic');
+    $before = file_get_contents($path.'/.env.example');
+
+    Artisan::call('env:generate', ['--path' => $path, '--json' => true]);
+    $json = json_decode(Artisan::output(), true);
+
+    expect($json['error']['code'])->toBe('exists')
+        ->and(file_get_contents($path.'/.env.example'))->toBe($before);
+
+    Artisan::call('env:generate', ['--path' => $path, '--json' => true, '--force' => true]);
+    $data = json_decode(Artisan::output(), true)['data'];
+
+    expect($data['written'])->toBeTrue()->and($data['backup'])->toBeString();
+});

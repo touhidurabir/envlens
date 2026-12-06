@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Touhidurabir\EnvLens\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Console\OutputStyle;
+use Illuminate\Console\View\Components\Factory;
 use RuntimeException;
+use Symfony\Component\Console\Output\NullOutput;
 use Touhidurabir\EnvLens\Env\EnvFile;
 use Touhidurabir\EnvLens\EnvLens;
 use Touhidurabir\EnvLens\Exceptions\EnvFileNotFound;
@@ -14,8 +17,14 @@ use Touhidurabir\EnvLens\Scanning\UsageIndex;
 
 abstract class EnvLensCommand extends Command
 {
+    /** The real output while text output is muted for --json (see muteForJson()). */
+    private ?OutputStyle $jsonOutput = null;
+
     final public function handle(): int
     {
+        // Artisan::call() reuses the command object, so nothing may carry over from an earlier run.
+        $this->jsonOutput = null;
+
         try {
             $path = $this->input->hasOption('path') ? $this->option('path') : null;
 
@@ -185,9 +194,37 @@ abstract class EnvLensCommand extends Command
         return $index;
     }
 
+    /**
+     * For commands whose --json was added to a text report: no prompts, and everything but json()/jsonError()
+     * goes nowhere, so the output is one JSON document.
+     */
+    protected function muteForJson(): void
+    {
+        if (! $this->wantsJson() || $this->jsonOutput !== null) {
+            return;
+        }
+
+        $this->input->setInteractive(false);
+        $this->jsonOutput = $this->output;
+        $this->output = new OutputStyle($this->input, new NullOutput);
+        $this->components = $this->laravel->make(Factory::class, ['output' => $this->output]);
+    }
+
+    /** A refusal: a JSON error with --json, otherwise the message as an error line. */
+    protected function refuseWith(string $command, string $code, string $message, int $exit = 1): int
+    {
+        if ($this->wantsJson()) {
+            return $this->jsonError($command, $code, $message, $exit);
+        }
+
+        $this->error($message);
+
+        return $exit;
+    }
+
     protected function json(string $command, mixed $data, int $exit = 0): int
     {
-        $this->line((string) json_encode(
+        ($this->jsonOutput ?? $this->output)->writeln((string) json_encode(
             ['schema' => 1, 'command' => $command, 'data' => $data],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
         ));
@@ -198,7 +235,7 @@ abstract class EnvLensCommand extends Command
     /** A refusal for --json callers: the same envelope as json(), with an error instead of data. */
     protected function jsonError(string $command, string $code, string $message, int $exit = 1): int
     {
-        $this->line((string) json_encode(
+        ($this->jsonOutput ?? $this->output)->writeln((string) json_encode(
             ['schema' => 1, 'command' => $command, 'error' => ['code' => $code, 'message' => $message]],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
         ));

@@ -245,3 +245,36 @@ it('keeps a key read only through getenv or $_ENV', function () {
     expect(file_get_contents($path.'/.env'))->toContain('VIA_GETENV=1')->toContain('VIA_ENV=2');
     expect($output)->toContain('getenv() or $_ENV');
 });
+
+it('reports a cleanup preview as JSON without --force', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env.example', "\nEXTRA_ONE=1\n", FILE_APPEND);
+
+    Artisan::call('env:cleanup', ['--path' => $path, '--json' => true]);
+    $data = json_decode(Artisan::output(), true)['data'];
+
+    expect($data)->toMatchArray(['source' => '.env', 'target' => '.env.example', 'dry_run' => true, 'written' => false])
+        ->and($data['changes'])->toBe([['key' => 'EXTRA_ONE', 'action' => 'remove', 'reason' => 'extra', 'value' => null, 'sensitive' => false]])
+        ->and(file_get_contents($path.'/.env.example'))->toContain('EXTRA_ONE');
+});
+
+it('removes with --json --force', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env.example', "\nEXTRA_ONE=1\n", FILE_APPEND);
+
+    Artisan::call('env:cleanup', ['--path' => $path, '--json' => true, '--force' => true]);
+    $data = json_decode(Artisan::output(), true)['data'];
+
+    expect($data['written'])->toBeTrue()->and($data['backup'])->toBeString()
+        ->and(file_get_contents($path.'/.env.example'))->not->toContain('EXTRA_ONE');
+});
+
+it('reports a cleanup production refusal as a JSON error', function () {
+    $this->app['env'] = 'production';
+    $path = fixtureProject('basic');
+
+    Artisan::call('env:cleanup', ['--path' => $path, '--json' => true, '--force' => true, '--file' => '.env']);
+    $json = json_decode(Artisan::output(), true);
+
+    expect($json['error']['code'])->toBe('production');
+});

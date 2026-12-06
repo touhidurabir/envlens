@@ -450,3 +450,11 @@ it('shows no checklist when updating a key', function () {
         ->expectsConfirmation('Change APP_URL in .env from http://a.test to http://b.test?', 'yes')
         ->assertExitCode(0);
 });
+
+it('starts each run without the warnings of the one before', function () {
+    $path = setProject("APP_NAME=x\n");
+
+    setJson($path, ['key' => 'app_mode', 'value' => 'a', '--new' => true]);
+
+    expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'y'])['data']['warnings'])->toBe([]);
+});

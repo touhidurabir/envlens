@@ -42,6 +42,8 @@ final class SetCommand extends EnvLensCommand
 
     protected function perform(): int
     {
+        $this->warnings = [];
+
         if ($this->wantsJson()) {
             $this->input->setInteractive(false);
         }
