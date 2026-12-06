@@ -61,7 +61,7 @@ secret manager can be piped instead: `op read "op://vault/stripe/secret" | php a
 - Exit codes: `0` done, unchanged or dry run; `1` refused or a check failed; `2` usage error.
 - `env:set` refusal codes: `secret-argument` and `no-value` (the user types the value), `unknown-key` (fix the
   name, or add `--new`), `production` and `force-required` (hand the user the command), `rule-failed` (the value
-  breaks `env.rules.php`), `duplicate`, `unparseable`, `secret-in-example`, `cancelled`.
+  breaks `env.rules.php`), `duplicate`, `unparseable`, `not-env-file`, `secret-in-example`, `cancelled`.
 - `env:set` lists files still missing a new key in `missing_in`.
 - A `config:clear` warning means config is cached: tell the user to run `php artisan config:clear`.
 

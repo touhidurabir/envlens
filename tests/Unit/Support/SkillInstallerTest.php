@@ -97,6 +97,7 @@ it('skips a skill the user edited unless forced', function () {
 
     expect(installer()->install($dir, 'claude', false))->toBe('skipped-edited')
         ->and(file_get_contents($file))->toContain('My own note.')
-        ->and(installer()->install($dir, 'claude', true))->toBe('updated')
-        ->and(file_get_contents($file))->not->toContain('My own note.');
+        ->and(installer()->install($dir, 'claude', true, $dir.'/backups'))->toBe('replaced-edited')
+        ->and(file_get_contents($file))->not->toContain('My own note.')
+        ->and(file_get_contents((string) glob($dir.'/backups/SKILL.md.*')[0]))->toContain('My own note.');
 });

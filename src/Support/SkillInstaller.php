@@ -57,9 +57,14 @@ final class SkillInstaller
         return self::AGENTS[$agent].'/envlens/SKILL.md';
     }
 
-    /** @return 'created'|'updated'|'unchanged'|'skipped-edited' */
-    public function install(string $basePath, string $agent, bool $force): string
+    /**
+     * With $force, a copy the user edited is backed up to $backupDir first ('replaced-edited').
+     *
+     * @return 'created'|'updated'|'unchanged'|'skipped-edited'|'replaced-edited'
+     */
+    public function install(string $basePath, string $agent, bool $force, ?string $backupDir = null): string
     {
+        $edited = false;
         $path = $basePath.'/'.$this->target($agent);
         $shipped = (string) file_get_contents(self::SHIPPED);
         [, $body] = self::split($shipped);
@@ -73,8 +78,14 @@ final class SkillInstaller
 
             $recorded = preg_match('/^\s*envlens-hash:\s*([0-9a-f]{64})\s*$/m', $frontMatter, $m) === 1 ? $m[1] : null;
 
-            if (! $force && $recorded !== hash('sha256', $existing)) {
+            $edited = $recorded !== hash('sha256', $existing);
+
+            if ($edited && ! $force) {
                 return 'skipped-edited';
+            }
+
+            if ($edited) {
+                Backups::copy($path, $backupDir ?? dirname($path));
             }
         }
 
@@ -82,7 +93,7 @@ final class SkillInstaller
         $this->files->ensureDirectoryExists(dirname($path));
         $this->files->put($path, (string) preg_replace('/^metadata:\n/m', "metadata:\n  envlens-hash: ".hash('sha256', $body)."\n", $shipped, 1));
 
-        return $created ? 'created' : 'updated';
+        return $created ? 'created' : ($edited ? 'replaced-edited' : 'updated');
     }
 
     /** @return array{0: string, 1: string} front matter (with its fences) and body */

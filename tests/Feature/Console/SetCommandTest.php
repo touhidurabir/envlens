@@ -122,8 +122,25 @@ it('refuses a target that is not a valid env file', function (string $file, stri
         ->and(file_get_contents($path.'/'.$file))->toBe($contents);
 })->with([
     'syntax error' => ['.env.broken', "APP_NAME=x\nnot a line\n"],
-    'json file' => ['composer.json', "{\n    \"name\": \"x/y\"\n}\n"],
 ]);
+
+it('only writes files named like env files', function (string $file) {
+    $path = setProject();
+    file_put_contents($path.'/'.$file, '');
+
+    $data = setJson($path, ['key' => 'APP_NAME', 'value' => 'x', '--file' => $file]);
+
+    expect($data['error']['code'])->toBe('not-env-file')
+        ->and(file_get_contents($path.'/'.$file))->toBe('');
+})->with(['notes.txt', '.npmrc', 'composer.json', 'env.php']);
+
+it('writes env files by any of their usual names', function (string $file) {
+    $path = setProject();
+    @mkdir(dirname($path.'/'.$file), 0777, true);
+    file_put_contents($path.'/'.$file, "APP_NAME=a\n");
+
+    expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'b', '--file' => $file])['data']['action'])->toBe('updated');
+})->with(['.env.staging', 'docker/app.env', '.env.local.backup']);
 
 it('refuses a key defined twice and names both lines', function () {
     $path = setProject("APP_NAME=a\nDB_HOST=h\nAPP_NAME=b\n");
@@ -457,4 +474,32 @@ it('starts each run without the warnings of the one before', function () {
     setJson($path, ['key' => 'app_mode', 'value' => 'a', '--new' => true]);
 
     expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'y'])['data']['warnings'])->toBe([]);
+});
+
+it('still reports the main write when adding to the other files fails', function () {
+    $path = checklistProject();
+    withRules($path, "['rules' => ['REPORTS_BUCKET' => 'alpha']]");
+    @mkdir($path.'/bootstrap/cache', 0777, true);
+    file_put_contents($path.'/bootstrap/cache/config.php', '<?php return [];');
+
+    $this->artisan('env:set', ['key' => 'REPORTS_BUCKET', 'value' => 'b', '--new' => true, '--path' => $path])
+        ->expectsChoice(CHECKLIST, ['.env.staging'], THREE_FILES)
+        ->expectsQuestion('Value for REPORTS_BUCKET in .env.staging', 'not-alpha-1')
+        ->expectsOutputToContain('Backup: storage/envlens/backups/.env.')
+        ->expectsOutputToContain('config:clear')
+        ->assertExitCode(1);
+});
+
+it('never tells whether a secret already had the given value', function (array $extra) {
+    $path = setProject("STRIPE_SECRET=\nAPP_NAME=x\n");
+
+    $data = setJson($path, ['key' => 'STRIPE_SECRET', 'value' => ''] + $extra);
+
+    expect($data['data']['action'])->toBe('updated');
+})->with(['dry run' => [['--dry-run' => true]], 'write' => [[]]]);
+
+it('still says unchanged for a normal key with the same value', function () {
+    $path = setProject("APP_NAME=x\n");
+
+    expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'x', '--dry-run' => true])['data']['action'])->toBe('unchanged');
 });

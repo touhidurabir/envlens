@@ -54,3 +54,29 @@ it('prints a refusal as a JSON error envelope', function () {
     expect(Artisan::call('envlens:probe'))->toBe(1)
         ->and(json_decode(Artisan::output(), true))->toBe(['schema' => 1, 'command' => 'envlens:probe', 'error' => ['code' => 'nope', 'message' => 'Not allowed.']]);
 });
+
+it('reports a missing file as a JSON error from the write commands', function (string $command, array $arguments) {
+    $path = fixtureProject('basic');
+
+    $code = Artisan::call($command, $arguments + ['--path' => $path, '--json' => true]);
+    $json = json_decode(Artisan::output(), true);
+
+    expect($code)->toBe(2)
+        ->and($json['command'])->toBe($command)
+        ->and($json['error']['code'])->toBe('missing-file')
+        ->and($json['error']['message'])->toContain('.env.nope');
+})->with([
+    'sync' => ['env:sync', ['source' => '.env.nope']],
+    'generate' => ['env:generate', ['--source' => '.env.nope']],
+    'cleanup' => ['env:cleanup', ['target' => '.env.nope']],
+]);
+
+it('reports a write failure as a JSON error', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env.example', "APP_ENV=local\n");
+    config(['envlens.write.backup_path' => $path.'/.env.example/not-a-dir']);
+
+    $code = Artisan::call('env:sync', ['--path' => $path, '--json' => true]);
+
+    expect($code)->toBe(1)->and(json_decode(Artisan::output(), true)['error']['code'])->toBe('write-failed');
+});

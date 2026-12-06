@@ -63,6 +63,9 @@ it('says the skill is up to date, or kept because it was edited', function () {
 
     file_put_contents($file, "edited\n", FILE_APPEND);
     $this->artisan('env:skill', ['--agent' => ['claude'], '--path' => $dir, '--no-interaction' => true])->expectsOutputToContain('--force')->assertExitCode(0);
+    $this->artisan('env:skill', ['--agent' => ['claude'], '--force' => true, '--path' => $dir, '--no-interaction' => true])
+        ->expectsOutputToContain('your edited copy is backed up in storage/envlens/backups')
+        ->assertExitCode(0);
 });
 
 it('leaves the skill to Boost when Boost is installed', function () {

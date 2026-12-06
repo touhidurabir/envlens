@@ -353,3 +353,13 @@ it('updates a key written with no equals sign', function (): void {
 
     expect($out->toString())->toBe("A=1\nB=x\n");
 });
+
+it('keeps an inline comment after an empty value', function (string $line, string $expected): void {
+    $out = writer()->apply(EnvFile::fromString($line), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe($expected);
+})->with([
+    ['B= # note'."\n", 'B=x # note'."\n"],
+    ['B=  # note'."\n", 'B=x  # note'."\n"],
+    ["B=\t# note\n", "B=x\t# note\n"],
+]);

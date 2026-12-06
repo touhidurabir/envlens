@@ -429,7 +429,7 @@ php artisan env:set REPORTS_BUCKET reports --new   # a key nothing reads yet
 | The value breaks a rule in `env.rules.php` | Refused. A failed check inferred from config only warns. |
 | The key already has a value | In a terminal you confirm `old → new` (secrets: just that it changes). Without a terminal it goes ahead, with a backup. |
 | A real-looking secret for the example file | Refused: the example is committed |
-| The file has a syntax error, or the key is defined twice | Refused: fix the file first |
+| The file isn't named like an env file (`.env`, `.env.*`, `*.env`), has a syntax error, or defines the key twice | Refused |
 | Config is cached | A warning to run `php artisan config:clear` |
 
 After adding a new key in a terminal, it offers the project's other env files that lack it (the example first). The
@@ -976,8 +976,11 @@ optional.
   (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's
   own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
   `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
-- **Secrets stay off the command line.** `env:set` refuses a secret value as an argument, and only writes files that
-  parse as env files, so it can't be pointed at other files.
+- **Secrets stay off the command line.** `env:set` refuses a secret value as an argument, and never says whether a
+  secret already had the value you gave. It only writes env files by name (`.env`, `.env.*`, `*.env`) that parse
+  cleanly, so it can't be pointed at other files.
+- **Production needs a person.** "A person at a terminal" means standard input is a real terminal. The app
+  environment (`--env=testing`) and `SHELL_INTERACTIVE` don't count, so an agent can't talk its way past the guard.
 - **The app's own `.env` is protected everywhere.** `env:generate` never overwrites it (a generated file has no real
   values), `env:cleanup` never removes a key that config or code reads, and the hints of `env:sync` never suggest
   deleting keys from it.

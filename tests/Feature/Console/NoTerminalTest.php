@@ -27,7 +27,10 @@ function withInput(string $path, ?string $input, string ...$arguments): array
     <?php
     require '{$autoload}';
     \$app = Orchestra\Testbench\Foundation\Application::create(null, null, ['load_environment_variables' => false, 'extra' => ['providers' => [Touhidurabir\EnvLens\EnvLensServiceProvider::class]]]);
-    \$app['env'] = 'local';
+    // Like artisan: --env=NAME picks the environment.
+    \$env = 'local';
+    foreach (\$argv as \$arg) { if (str_starts_with(\$arg, '--env=')) { \$env = substr(\$arg, 6); } }
+    \$app['env'] = \$env;
     exit(\$app->make(Illuminate\Contracts\Console\Kernel::class)->handle(new Symfony\Component\Console\Input\ArgvInput, new Symfony\Component\Console\Output\ConsoleOutput));
     PHP);
 
@@ -110,3 +113,14 @@ it('refuses env:set in production when the value is piped in', function () {
 
     expect($code)->toBe(1)->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
 });
+
+it('refuses env:set in production even when the agent claims the testing environment', function (array $extra) {
+    $path = noTerminalProject();
+    file_put_contents($path.'/.env', "APP_ENV=production\nAPP_NAME=x\n");
+
+    [$code] = withInput($path, "yes\n", 'env:set', 'APP_NAME', 'hacked', '--force', ...$extra);
+
+    expect($code)->toBe(1)->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+})->with([
+    '--env=testing' => [['--env=testing']],
+]);

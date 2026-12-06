@@ -71,6 +71,10 @@ final class SetCommand extends EnvLensCommand
             return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
         }
 
+        if (! $this->isEnvFileName($path)) {
+            return $this->refuse('not-env-file', "{$fileName} is not an env file. env:set writes .env, .env.* and *.env files only.", 2);
+        }
+
         if (! is_file($path)) {
             return $this->refuse('missing-file', "{$fileName} does not exist. Create it first, for example with php artisan env:generate {$fileName}.", 2);
         }
@@ -116,6 +120,11 @@ final class SetCommand extends EnvLensCommand
 
         $change = $setter->change($target, $key, $value);
 
+        // "unchanged" would confirm a guessed secret, so a secret is always rewritten and reported as updated.
+        if ($change === null && $secret) {
+            $change = new Change(ChangeType::Update, $key, $value);
+        }
+
         if ($change === null) {
             return $this->finish($key, $fileName, 'unchanged', $secret, $dryRun, null, []);
         }
@@ -157,8 +166,10 @@ final class SetCommand extends EnvLensCommand
             $backup = $writer->write($path, $after, $this->backupDir());
         }
 
+        // Reported before the other files are offered, so a failure there can't hide what was written here.
         if (! $this->wantsJson()) {
             $this->report($change, $fileName, (string) $current, $secret, $dryRun);
+            $this->details($backup);
         }
 
         if ($added && ! $dryRun && $this->input->isInteractive()) {
@@ -407,14 +418,7 @@ final class SetCommand extends EnvLensCommand
 
         if ($action === 'unchanged') {
             $this->info("{$key} in {$fileName} already has that value; nothing changed.");
-        }
-
-        if ($backup !== null) {
-            $this->line('  Backup: '.$this->relativePath($backup));
-        }
-
-        foreach ($this->warnings as $warning) {
-            $this->warn($warning);
+            $this->details(null);
         }
 
         if ($missing !== []) {
@@ -424,6 +428,17 @@ final class SetCommand extends EnvLensCommand
         $this->newLine();
 
         return 0;
+    }
+
+    private function details(?string $backup): void
+    {
+        if ($backup !== null) {
+            $this->line('  Backup: '.$this->relativePath($backup));
+        }
+
+        foreach ($this->warnings as $warning) {
+            $this->warn($warning);
+        }
     }
 
     private function refuse(string $code, string $message, int $exit = 1): int
@@ -444,6 +459,15 @@ final class SetCommand extends EnvLensCommand
         $hint = $suggestions === [] ? '' : ' Did you mean '.implode(', ', $suggestions).'?';
 
         return "{$key} is not in {$fileName}, the example file, or the app's config or code.{$hint} If it is a new key, add --new.";
+    }
+
+    /** `.env`, `.env.*`, `*.env`, or the configured source and example names, so env:set can't edit other files. */
+    private function isEnvFileName(string $path): bool
+    {
+        $name = basename(str_replace('\\', '/', $path));
+
+        return preg_match('/^\.env(\..+)?$|.\.env$/i', $name) === 1
+            || in_array($name, [basename($this->sourceName()), basename($this->exampleName())], true);
     }
 
     private function isExample(string $path): bool

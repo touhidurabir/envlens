@@ -41,6 +41,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 - `illuminate/process` as a dependency (Laravel apps already have it).
 
 ### Changed
+- With `--json`, a missing env file, a production refusal or a failed write is reported as a JSON `error` object
+  (`missing-file`, `production`, `write-failed`) instead of a text line.
 - A name in `sensitive.keys` is now sensitive even when `sensitive.except` matches it.
 - The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
   names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`

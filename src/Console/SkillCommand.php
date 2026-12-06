@@ -48,11 +48,12 @@ final class SkillCommand extends EnvLensCommand
 
         foreach ($agents as $agent) {
             $target = $installer->target($agent);
-            $this->line('  '.self::NAMES[$agent].': '.match ($installer->install($base, $agent, $force)) {
+            $this->line('  '.self::NAMES[$agent].': '.match ($installer->install($base, $agent, $force, $this->backupDir())) {
                 'created' => "created {$target}",
                 'updated' => "updated {$target}",
                 'unchanged' => 'up to date',
                 'skipped-edited' => "kept {$target}: you edited it. Use --force to replace it.",
+                'replaced-edited' => "updated {$target}; your edited copy is backed up in ".$this->relativePath($this->backupDir()),
             });
         }
 

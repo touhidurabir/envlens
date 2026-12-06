@@ -242,7 +242,9 @@ final class EnvWriter
 
         if (preg_match('/^(?:\xEF\xBB\xBF)?\s*(?:export\s+)?[A-Za-z0-9_][A-Za-z0-9_.]*\s*=/', $text, $m) === 1) {
             $head = $m[0];
-            $comment = $this->inlineComment(ltrim(substr($text, strlen($head)), " \t"));
+            $rest = substr($text, strlen($head));
+            // An empty value followed by a comment (`KEY= # note`): the comment starts right after the spaces.
+            $comment = preg_match('/^[ \t]+#/', $rest) === 1 ? $rest : $this->inlineComment(ltrim($rest, " \t"));
         } else {
             $head = rtrim($text).'=';
         }

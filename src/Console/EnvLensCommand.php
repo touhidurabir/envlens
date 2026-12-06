@@ -14,6 +14,7 @@ use Touhidurabir\EnvLens\EnvLens;
 use Touhidurabir\EnvLens\Exceptions\EnvFileNotFound;
 use Touhidurabir\EnvLens\Exceptions\ProductionGuardException;
 use Touhidurabir\EnvLens\Scanning\UsageIndex;
+use Touhidurabir\EnvLens\Support\Terminal;
 
 abstract class EnvLensCommand extends Command
 {
@@ -41,26 +42,32 @@ abstract class EnvLensCommand extends Command
 
             return $this->perform();
         } catch (EnvFileNotFound $e) {
-            $this->error($e->getMessage());
-
-            return 2;
+            return $this->failure('missing-file', $e->getMessage(), 2);
         } catch (ProductionGuardException $e) {
-            $this->error($e->getMessage());
-
-            return 1;
+            return $this->failure('production', $e->getMessage(), 1);
         } catch (RuntimeException $e) {
             // Write failures (EnvWriter) leave the original file untouched.
-            $this->error($e->getMessage());
-
-            return 1;
+            return $this->failure('write-failed', $e->getMessage(), 1);
         }
     }
 
     abstract protected function perform(): int;
 
+    /** An error caught here: JSON for --json callers (text output may be muted), else an error line. */
+    private function failure(string $code, string $message, int $exit): int
+    {
+        if ($this->wantsJson()) {
+            return $this->jsonError((string) $this->getName(), $code, $message, $exit);
+        }
+
+        $this->error($message);
+
+        return $exit;
+    }
+
     private function hasTerminal(): bool
     {
-        return $this->laravel->runningUnitTests() || (defined('STDIN') && stream_isatty(STDIN));
+        return $this->laravel->make(Terminal::class)->attached();
     }
 
     protected function lens(): EnvLens
