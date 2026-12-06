@@ -65,7 +65,7 @@ final class KeySetter
 
     /**
      * The env files in $basePath (`.env`, `.env.*`) other than the target that lack $key, by name. Encrypted
-     * files, directories and files that can't be read are left out.
+     * files, symlinks, directories and files that can't be read are left out.
      *
      * @return list<string>
      */
@@ -76,7 +76,8 @@ final class KeySetter
         $files = [];
 
         foreach ([...(glob($base.'/.env') ?: []), ...(glob($base.'/.env.*') ?: [])] as $path) {
-            if (! is_file($path) || str_ends_with(strtolower($path), '.encrypted') || (realpath($path) ?: $path) === $target) {
+            // A link could point anywhere, so it is never offered.
+            if (! is_file($path) || is_link($path) || str_ends_with(strtolower($path), '.encrypted') || (realpath($path) ?: $path) === $target) {
                 continue;
             }
 

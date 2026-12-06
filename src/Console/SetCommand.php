@@ -53,12 +53,14 @@ final class SetCommand extends EnvLensCommand
         $setter = $this->setter();
 
         if (! $setter->isValidName($key)) {
-            return $this->refuse('invalid-key', "[{$key}] is not a valid env key name: use letters, digits, _ and . only.", 2);
+            return $this->refuse('invalid-key', 'That is not a valid env key name: use letters, digits, _ and . only (the value goes after the key, not after =).', 2);
         }
 
         $path = $this->resolve($fileName);
         $dryRun = (bool) $this->option('dry-run');
-        $production = ! $dryRun && $this->lens()->guard()->isProduction($this->basePath());
+        // The running app counts too: --path can't move the check to a project that isn't production.
+        $guard = $this->lens()->guard();
+        $production = ! $dryRun && ($guard->isProduction($this->basePath()) || $guard->isProduction(base_path()));
 
         // Before anything prompts: nobody types a secret only to be refused.
         if ($production && ! $this->input->isInteractive()) {
@@ -77,6 +79,16 @@ final class SetCommand extends EnvLensCommand
 
         if (! is_file($path)) {
             return $this->refuse('missing-file', "{$fileName} does not exist. Create it first, for example with php artisan env:generate {$fileName}.", 2);
+        }
+
+        $base = realpath($this->basePath());
+        $dir = realpath(dirname($path));
+        // Through symlinks and `..`: env:set only edits files inside the project. The app's own env file may be a
+        // link (shared-file deploys); it is judged by where the link sits, every other file by where it leads.
+        $location = $this->isLiveEnv($path) && $dir !== false ? $dir.DIRECTORY_SEPARATOR.basename($path) : realpath($path);
+
+        if ($location === false || $base === false || ! str_starts_with($location, rtrim($base, '/\\').DIRECTORY_SEPARATOR)) {
+            return $this->refuse('outside-project', "{$fileName} is outside the project; env:set only writes env files inside it.", 2);
         }
 
         $target = EnvFile::fromPath($path);
@@ -391,7 +403,9 @@ final class SetCommand extends EnvLensCommand
             $line .= $secret ? ' (value hidden).' : ": {$this->shown($new)}.";
         } else {
             $line = ($dryRun ? "{$prefix}update" : 'Updated')." {$key} in {$fileName}";
-            $line .= $secret ? ' (value hidden).' : ": {$this->shown($old)} → {$this->shown($new)}.";
+            // The old value may be a secret the detector misses; only a person at a terminal sees it in full.
+            $before = $this->input->isInteractive() ? $this->shown($old) : $this->lens()->sensitivity()->mask($old);
+            $line .= $secret ? ' (value hidden).' : ": {$before} → {$this->shown($new)}.";
         }
 
         $this->newLine();

@@ -49,3 +49,16 @@ it('leaves a file it cannot read as JSON untouched', function (string $contents)
     expect(fn () => (new ClaudeSettings)->addDenyRules($file, DENY, $dir.'/backups'))->toThrow(RuntimeException::class);
     expect(file_get_contents($file))->toBe($contents);
 })->with(['broken' => ['{"permissions": '], 'a list' => ['[1, 2]'], 'deny not a list' => ['{"permissions": {"deny": "x"}}']]);
+
+it('refuses to write through a symlink', function (string $link) {
+    $dir = fixtureProject('basic');
+    $outside = fixtureProject('basic');
+    mkdir($outside.'/victim');
+    file_put_contents($outside.'/victim/settings.json', '{}');
+    $link === '.claude'
+        ? symlink($outside.'/victim', $dir.'/.claude')
+        : (mkdir($dir.'/.claude') && symlink($outside.'/victim/settings.json', $dir.'/.claude/settings.json'));
+
+    expect(fn () => (new ClaudeSettings)->addDenyRules($dir.'/.claude/settings.json', DENY, $dir.'/backups'))->toThrow(RuntimeException::class);
+    expect(file_get_contents($outside.'/victim/settings.json'))->toBe('{}');
+})->with(['.claude', '.claude/settings.json'])->skipOnWindows();

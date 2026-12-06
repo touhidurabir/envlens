@@ -977,10 +977,14 @@ optional.
   own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
   `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
 - **Secrets stay off the command line.** `env:set` refuses a secret value as an argument, and never says whether a
-  secret already had the value you gave. It only writes env files by name (`.env`, `.env.*`, `*.env`) that parse
-  cleanly, so it can't be pointed at other files.
+  secret already had the value you gave. It only writes env files by name (`.env`, `.env.*`, `*.env`) inside the
+  project that parse cleanly, so it can't be pointed at other files. Text output masks the old value unless a person
+  is at the terminal.
 - **Production needs a person.** "A person at a terminal" means standard input is a real terminal. The app
-  environment (`--env=testing`) and `SHELL_INTERACTIVE` don't count, so an agent can't talk its way past the guard.
+  environment (`--env=testing`) and `SHELL_INTERACTIVE` don't count, and `--path`/`--file` can't move the write
+  outside the project or away from the running app's own production check. This stops agents and scripts that run
+  commands the usual way. It is not a sandbox: an agent that runs commands inside a pseudo-terminal (`script`,
+  `tmux`) counts as a terminal, so don't give agents a shell on production servers.
 - **The app's own `.env` is protected everywhere.** `env:generate` never overwrites it (a generated file has no real
   values), `env:cleanup` never removes a key that config or code reads, and the hints of `env:sync` never suggest
   deleting keys from it.
@@ -1027,10 +1031,11 @@ The skill is an instruction, not a sandbox: an agent with a shell can still `cat
 block that for its own file tools:
 
 ```json
-{ "permissions": { "deny": ["Read(./.env)", "Read(./.env.*)"] } }
+{ "permissions": { "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./storage/envlens/backups/**)"] } }
 ```
 
-`env:skill` offers to add them to `.claude/settings.json`. They are a safety net, not a guarantee: a program the
+The last rule covers EnvLens's backups, which are full copies of your env files. `env:skill` offers to add these
+rules to `.claude/settings.json`. They are a safety net, not a guarantee: a program the
 agent runs (a test runner, a script) can still read the file.
 
 ### Output in agent sessions

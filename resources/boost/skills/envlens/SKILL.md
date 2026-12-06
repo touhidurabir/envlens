@@ -13,6 +13,7 @@ Work through its commands: they answer every question you would open `.env` to a
 ## Rules
 
 - Never read or print `.env` or `.env.*` yourself: no `cat`, `grep`, file reads, or `env()` in tinker. Ask EnvLens.
+  The same goes for EnvLens's backups (`storage/envlens/backups`): they are full copies.
 - Leave `--reveal` off. Masked output is the answer you need.
 - A secret's value never goes on the command line. The user types it (see "Secret values").
 - In production, only read. When a change is needed there, give the user the exact command to run.
@@ -61,7 +62,7 @@ secret manager can be piped instead: `op read "op://vault/stripe/secret" | php a
 - Exit codes: `0` done, unchanged or dry run; `1` refused or a check failed; `2` usage error.
 - `env:set` refusal codes: `secret-argument` and `no-value` (the user types the value), `unknown-key` (fix the
   name, or add `--new`), `production` and `force-required` (hand the user the command), `rule-failed` (the value
-  breaks `env.rules.php`), `duplicate`, `unparseable`, `not-env-file`, `secret-in-example`, `cancelled`.
+  breaks `env.rules.php`), `duplicate`, `unparseable`, `not-env-file`, `outside-project`, `secret-in-example`, `cancelled`.
 - `env:set` lists files still missing a new key in `missing_in`.
 - A `config:clear` warning means config is cached: tell the user to run `php artisan config:clear`.
 

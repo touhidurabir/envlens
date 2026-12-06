@@ -16,6 +16,10 @@ final class AgentNotes
     /** Returns the backup path, or null when the file was created or already current. */
     public function write(string $path, string $text, string $backupDir): ?string
     {
+        if (is_link($path) || is_link(dirname($path))) {
+            throw new RuntimeException("{$path} is a symlink; EnvLens does not write through links. Add the note by hand.");
+        }
+
         $block = self::START."\n".rtrim($text, "\n")."\n".self::END;
 
         if (! is_file($path)) {

@@ -60,10 +60,21 @@ final class SkillInstaller
     /**
      * With $force, a copy the user edited is backed up to $backupDir first ('replaced-edited').
      *
-     * @return 'created'|'updated'|'unchanged'|'skipped-edited'|'replaced-edited'
+     * A symlink anywhere on the way ('skipped-link') could send the write outside the project, so nothing is written.
+     *
+     * @return 'created'|'updated'|'unchanged'|'skipped-edited'|'replaced-edited'|'skipped-link'
      */
     public function install(string $basePath, string $agent, bool $force, ?string $backupDir = null): string
     {
+        $walked = $basePath;
+        foreach (explode('/', $this->target($agent)) as $segment) {
+            $walked .= '/'.$segment;
+
+            if (is_link($walked)) {
+                return 'skipped-link';
+            }
+        }
+
         $edited = false;
         $path = $basePath.'/'.$this->target($agent);
         $shipped = (string) file_get_contents(self::SHIPPED);

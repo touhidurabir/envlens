@@ -147,3 +147,44 @@ it('confirms the other files once in production before writing any', function ()
 
     expect(file_get_contents($path.'/.env.staging'))->toBe("APP_NAME=s\n");
 });
+
+it('refuses a target outside the project', function (callable $target) {
+    $outside = productionProject();
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "APP_ENV=local\nAPP_NAME=x\n");
+
+    Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--path' => $path, '--json' => true, '--file' => $target($outside, $path)]);
+    $json = json_decode(Artisan::output(), true);
+
+    expect($json['error']['code'])->toBe('outside-project')
+        ->and(file_get_contents($outside.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+})->with([
+    'absolute path' => [fn (string $outside): string => $outside.'/.env'],
+    'parent segments' => [fn (string $outside, string $path): string => str_repeat('../', substr_count($path, '/')).ltrim($outside, '/').'/.env'],
+    'symlink' => [function (string $outside, string $path): string {
+        if (PHP_OS_FAMILY === 'Windows') {
+            test()->markTestSkipped('Creating symlinks needs extra rights on Windows.');
+        }
+
+        symlink($outside.'/.env', $path.'/.env.linked');
+
+        return '.env.linked';
+    }],
+]);
+
+it('treats the running app as production even when --path points elsewhere', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "APP_ENV=local\nAPP_NAME=x\n");
+    $app = base_path();
+    $before = is_file($app.'/.env') ? file_get_contents($app.'/.env') : null;
+    file_put_contents($app.'/.env', "APP_ENV=production\n");
+
+    try {
+        Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--path' => $path, '--json' => true]);
+        $json = json_decode(Artisan::output(), true);
+    } finally {
+        $before === null ? unlink($app.'/.env') : file_put_contents($app.'/.env', $before);
+    }
+
+    expect($json['error']['code'])->toBe('production');
+});

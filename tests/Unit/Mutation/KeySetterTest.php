@@ -72,3 +72,12 @@ it('lists the other env files that lack the key', function (): void {
 
     expect($files)->toBe(['.env.example', '.env.staging']);
 });
+
+it('leaves symlinked env files out of the other files', function (): void {
+    $dir = fixtureProject('basic');
+    $outside = fixtureProject('basic');
+    file_put_contents($dir.'/.env', "A=1\n");
+    symlink($outside.'/.env', $dir.'/.env.linked');
+
+    expect(array_map('basename', setter()->otherFiles($dir, $dir.'/.env', 'A')))->toBe(['.env.example']);
+})->skipOnWindows();

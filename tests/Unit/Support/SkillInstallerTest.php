@@ -101,3 +101,24 @@ it('skips a skill the user edited unless forced', function () {
         ->and(file_get_contents($file))->not->toContain('My own note.')
         ->and(file_get_contents((string) glob($dir.'/backups/SKILL.md.*')[0]))->toContain('My own note.');
 });
+
+it('never writes through a symlink', function (string $link) {
+    $dir = emptyProject();
+    $outside = fixtureProject('basic');
+    @mkdir(dirname($dir.'/'.$link), 0777, true);
+    symlink($outside.'/victim', $dir.'/'.$link);
+    mkdir($outside.'/victim');
+
+    expect(installer()->install($dir, 'claude', true, $dir.'/backups'))->toBe('skipped-link')
+        ->and(glob($outside.'/victim/*'))->toBe([]);
+})->with(['.claude', '.claude/skills', '.claude/skills/envlens'])->skipOnWindows();
+
+it('never writes a skill file that is a symlink', function () {
+    $dir = emptyProject();
+    $outside = fixtureProject('basic');
+    mkdir($dir.'/.claude/skills/envlens', 0777, true);
+    symlink($outside.'/victim.md', $dir.'/.claude/skills/envlens/SKILL.md');
+
+    expect(installer()->install($dir, 'claude', true, $dir.'/backups'))->toBe('skipped-link')
+        ->and(file_exists($outside.'/victim.md'))->toBeFalse();
+})->skipOnWindows();

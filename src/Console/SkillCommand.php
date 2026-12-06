@@ -25,8 +25,6 @@ final class SkillCommand extends EnvLensCommand
     /** The always-loaded instructions file of each agent that has one. */
     private const NOTES = ['claude' => 'CLAUDE.md', 'codex' => 'AGENTS.md'];
 
-    private const DENY = ['Read(./.env)', 'Read(./.env.*)'];
-
     protected function perform(): int
     {
         $installer = $this->laravel->make(SkillInstaller::class);
@@ -53,6 +51,7 @@ final class SkillCommand extends EnvLensCommand
                 'updated' => "updated {$target}",
                 'unchanged' => 'up to date',
                 'skipped-edited' => "kept {$target}: you edited it. Use --force to replace it.",
+                'skipped-link' => "skipped {$target}: a folder or the file on the way is a symlink, which could lead outside the project.",
                 'replaced-edited' => "updated {$target}; your edited copy is backed up in ".$this->relativePath($this->backupDir()),
             });
         }
@@ -90,14 +89,40 @@ final class SkillCommand extends EnvLensCommand
         }
 
         foreach ($files as $file) {
-            $backup = (new AgentNotes)->write($base.'/'.$file, $text, $this->backupDir());
+            try {
+                $backup = (new AgentNotes)->write($base.'/'.$file, $text, $this->backupDir());
+            } catch (RuntimeException $e) {
+                $this->error($e->getMessage());
+
+                continue;
+            }
+
             $this->line("  Added the EnvLens note to {$file}.".($backup === null ? '' : ' Backup: '.$this->relativePath($backup)));
         }
     }
 
+    /**
+     * The env files, and EnvLens's backups of them (full copies) when they live inside the project.
+     *
+     * @return list<string>
+     */
+    private function denyRules(): array
+    {
+        $rules = ['Read(./.env)', 'Read(./.env.*)'];
+        $backups = config('envlens.write.backup_path', 'storage/envlens/backups');
+        $backups = is_string($backups) && $backups !== '' ? $backups : 'storage/envlens/backups';
+
+        if (! str_starts_with($backups, '/') && preg_match('#^[A-Za-z]:[\\\\/]|^\\\\|\.\.#', $backups) !== 1) {
+            $rules[] = 'Read(./'.trim(str_replace('\\', '/', $backups), '/').'/**)';
+        }
+
+        return $rules;
+    }
+
     private function offerDenyRules(string $base): int
     {
-        $rules = implode(' and ', self::DENY);
+        $deny = $this->denyRules();
+        $rules = count($deny) > 2 ? implode(', ', array_slice($deny, 0, -1)).' and '.end($deny) : implode(' and ', $deny);
 
         if (! $this->input->isInteractive()) {
             $this->line("  Tip: deny rules {$rules} in .claude/settings.json stop Claude Code reading env files.");
@@ -110,7 +135,7 @@ final class SkillCommand extends EnvLensCommand
         }
 
         try {
-            $backup = (new ClaudeSettings)->addDenyRules($base.'/.claude/settings.json', self::DENY, $this->backupDir());
+            $backup = (new ClaudeSettings)->addDenyRules($base.'/.claude/settings.json', $deny, $this->backupDir());
         } catch (RuntimeException $e) {
             $this->error($e->getMessage());
 

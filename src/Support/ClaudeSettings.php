@@ -19,6 +19,10 @@ final class ClaudeSettings
      */
     public function addDenyRules(string $path, array $rules, string $backupDir): ?string
     {
+        if (is_link($path) || is_link(dirname($path))) {
+            throw new RuntimeException("{$path} is a symlink; EnvLens does not write through links. Add the rules by hand.");
+        }
+
         if (! is_file($path)) {
             $this->put($path, (object) ['permissions' => (object) ['deny' => $rules]]);
 

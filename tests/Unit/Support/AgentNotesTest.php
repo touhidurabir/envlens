@@ -43,3 +43,13 @@ it('writes nothing when the block is already current', function () {
     expect((new AgentNotes)->write($dir.'/CLAUDE.md', "same\n", $dir.'/backups'))->toBeNull()
         ->and(is_dir($dir.'/backups'))->toBeFalse();
 });
+
+it('refuses to write through a symlink', function () {
+    $dir = notesDir();
+    $outside = fixtureProject('basic');
+    file_put_contents($outside.'/victim.md', "keep\n");
+    symlink($outside.'/victim.md', $dir.'/CLAUDE.md');
+
+    expect(fn () => (new AgentNotes)->write($dir.'/CLAUDE.md', "x\n", $dir.'/backups'))->toThrow(RuntimeException::class);
+    expect(file_get_contents($outside.'/victim.md'))->toBe("keep\n");
+})->skipOnWindows();

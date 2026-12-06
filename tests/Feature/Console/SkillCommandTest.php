@@ -22,7 +22,7 @@ it('installs for the agents chosen, with the detected ones preselected', functio
         ->expectsOutputToContain('Claude Code: created .claude/skills/envlens/SKILL.md')
         ->expectsOutputToContain('Codex: created .agents/skills/envlens/SKILL.md')
         ->expectsConfirmation('Add a short "never read .env" note to CLAUDE.md, AGENTS.md?', 'no')
-        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'no')
+        ->expectsConfirmation('Add deny rules Read(./.env), Read(./.env.*) and Read(./storage/envlens/backups/**) to .claude/settings.json?', 'no')
         ->assertExitCode(0);
 
     expect(is_file($dir.'/.cursor/skills/envlens/SKILL.md'))->toBeFalse();
@@ -87,7 +87,7 @@ it('offers the note and the deny rules, both defaulting to no', function () {
 
     $this->artisan('env:skill', ['--agent' => ['claude', 'codex'], '--path' => $dir])
         ->expectsConfirmation('Add a short "never read .env" note to CLAUDE.md, AGENTS.md?', 'no')
-        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'no')
+        ->expectsConfirmation('Add deny rules Read(./.env), Read(./.env.*) and Read(./storage/envlens/backups/**) to .claude/settings.json?', 'no')
         ->assertExitCode(0);
 
     expect(file_exists($dir.'/CLAUDE.md'))->toBeFalse()->and(file_exists($dir.'/.claude/settings.json'))->toBeFalse();
@@ -98,11 +98,11 @@ it('writes the note and the deny rules when accepted', function () {
 
     $this->artisan('env:skill', ['--agent' => ['claude'], '--path' => $dir])
         ->expectsConfirmation('Add a short "never read .env" note to CLAUDE.md?', 'yes')
-        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'yes')
+        ->expectsConfirmation('Add deny rules Read(./.env), Read(./.env.*) and Read(./storage/envlens/backups/**) to .claude/settings.json?', 'yes')
         ->assertExitCode(0);
 
     expect(file_get_contents($dir.'/CLAUDE.md'))->toContain('<!-- envlens:start -->')->toContain('php artisan env:explain')
-        ->and(json_decode((string) file_get_contents($dir.'/.claude/settings.json'), true)['permissions']['deny'])->toBe(['Read(./.env)', 'Read(./.env.*)']);
+        ->and(json_decode((string) file_get_contents($dir.'/.claude/settings.json'), true)['permissions']['deny'])->toBe(['Read(./.env)', 'Read(./.env.*)', 'Read(./storage/envlens/backups/**)']);
 });
 
 it('offers no note for Cursor and no deny rules without Claude Code', function () {
@@ -115,7 +115,7 @@ it('prints the note and rules as tips without a terminal', function () {
     $dir = skillProject();
 
     expect(Artisan::call('env:skill', ['--agent' => ['claude'], '--path' => $dir, '--no-interaction' => true]))->toBe(0)
-        ->and(Artisan::output())->toContain('<!-- envlens:start -->')->toContain('Read(./.env.*)')
+        ->and(Artisan::output())->toContain('<!-- envlens:start -->')->toContain('Read(./storage/envlens/backups/**)')
         ->and(file_exists($dir.'/CLAUDE.md'))->toBeFalse()->and(file_exists($dir.'/.claude/settings.json'))->toBeFalse();
 });
 
@@ -125,7 +125,7 @@ it('skips the note but still offers deny rules when forced past Boost', function
     file_put_contents($dir.'/vendor/composer/installed.json', json_encode(['packages' => [['name' => 'laravel/boost']]]));
 
     $this->artisan('env:skill', ['--agent' => ['claude'], '--force' => true, '--path' => $dir])
-        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'no')
+        ->expectsConfirmation('Add deny rules Read(./.env), Read(./.env.*) and Read(./storage/envlens/backups/**) to .claude/settings.json?', 'no')
         ->assertExitCode(0);
 });
 
@@ -135,9 +135,19 @@ it('reports a settings file it could not change', function () {
 
     $this->artisan('env:skill', ['--agent' => ['claude'], '--path' => $dir])
         ->expectsConfirmation('Add a short "never read .env" note to CLAUDE.md?', 'no')
-        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'yes')
+        ->expectsConfirmation('Add deny rules Read(./.env), Read(./.env.*) and Read(./storage/envlens/backups/**) to .claude/settings.json?', 'yes')
         ->expectsOutputToContain('not valid JSON')
         ->assertExitCode(1);
 
     expect(file_get_contents($dir.'/.claude/settings.json'))->toBe('{broken');
+});
+
+it('leaves the backup rule out when backups live outside the project', function () {
+    $dir = skillProject();
+    config(['envlens.write.backup_path' => '/var/backups/envlens']);
+
+    $this->artisan('env:skill', ['--agent' => ['claude'], '--path' => $dir])
+        ->expectsConfirmation('Add a short "never read .env" note to CLAUDE.md?', 'no')
+        ->expectsConfirmation('Add deny rules Read(./.env) and Read(./.env.*) to .claude/settings.json?', 'no')
+        ->assertExitCode(0);
 });

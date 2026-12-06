@@ -503,3 +503,31 @@ it('still says unchanged for a normal key with the same value', function () {
 
     expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'x', '--dry-run' => true])['data']['action'])->toBe('unchanged');
 });
+
+it('writes through a symlinked .env, as shared-file deploys use', function () {
+    $shared = fixtureProject('basic');
+    file_put_contents($shared.'/shared.env', "APP_NAME=x\n");
+    $path = fixtureProject('basic');
+    unlink($path.'/.env');
+    symlink($shared.'/shared.env', $path.'/.env');
+
+    expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'y'])['data']['action'])->toBe('updated')
+        ->and(is_link($path.'/.env'))->toBeTrue()
+        ->and(file_get_contents($shared.'/shared.env'))->toBe("APP_NAME=y\n");
+})->skipOnWindows();
+
+it('masks the old value when no person is at a terminal', function (array $extra) {
+    $path = setProject("LICENSE_CODE=9f8a7b6c5d4e3f2a\n");
+
+    Artisan::call('env:set', ['key' => 'LICENSE_CODE', 'value' => 'new-code', '--path' => $path, '--no-interaction' => true] + $extra);
+
+    expect(Artisan::output())->toContain('9f••••')->toContain('new-code')->not->toContain('9f8a7b6c5d4e3f2a');
+})->with(['write' => [[]], 'dry run' => [['--dry-run' => true]]]);
+
+it('does not echo an invalid key, which may hold a value', function () {
+    $path = setProject("APP_NAME=x\n");
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD=hunter2', '--new' => true, '--path' => $path])
+        ->doesntExpectOutputToContain('hunter2')
+        ->assertExitCode(2);
+});
