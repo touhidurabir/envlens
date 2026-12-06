@@ -89,7 +89,8 @@ final class KeySetter
                 continue;
             }
 
-            $files[] = str_replace('\\', '/', $path);
+            // As glob gives it (the base path's own separators), so callers can make it relative to that base.
+            $files[] = $path;
         }
 
         sort($files);
