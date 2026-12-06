@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 namespace Touhidurabir\EnvLens\Console;
 
+use Touhidurabir\EnvLens\Console\Concerns\BuildsRulePlans;
 use Touhidurabir\EnvLens\Env\EnvFile;
+use Touhidurabir\EnvLens\Exceptions\InvalidRulesFile;
 use Touhidurabir\EnvLens\Mutation\Change;
 use Touhidurabir\EnvLens\Mutation\ChangeType;
 use Touhidurabir\EnvLens\Mutation\KeySetter;
 use Touhidurabir\EnvLens\Mutation\Plan;
+use Touhidurabir\EnvLens\Validation\EnvValues;
+use Touhidurabir\EnvLens\Validation\RuleSet;
+use Touhidurabir\EnvLens\Validation\ValidationFailure;
 
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\text;
 
 final class SetCommand extends EnvLensCommand
 {
+    use BuildsRulePlans;
+
     protected $signature = 'env:set
         {key : The env key to set}
         {value? : The value (not for secrets: use the prompt or --stdin)}
@@ -99,6 +106,16 @@ final class SetCommand extends EnvLensCommand
         }
 
         $added = $change->type === ChangeType::Add;
+        $writer = $this->lens()->writer();
+        $after = $writer->apply($target, new Plan([$change]));
+
+        if (! $this->isExample($path)) {
+            $failure = $this->ruleFailure($key, $after, $secret);
+
+            if (is_int($failure)) {
+                return $failure;
+            }
+        }
 
         if (! $added && ! $dryRun && $this->input->isInteractive()
             && ! $this->confirm($this->overwriteQuestion($key, $fileName, (string) $current, $value, $secret), true)) {
@@ -114,8 +131,7 @@ final class SetCommand extends EnvLensCommand
         $backup = null;
 
         if (! $dryRun) {
-            $writer = $this->lens()->writer();
-            $backup = $writer->write($path, $writer->apply($target, new Plan([$change])), $this->backupDir());
+            $backup = $writer->write($path, $after, $this->backupDir());
         }
 
         if (! $this->wantsJson()) {
@@ -158,6 +174,44 @@ final class SetCommand extends EnvLensCommand
         $answer = $hidden ? password("Value for {$key} (hidden)") : text("Value for {$key}");
 
         return $answer === '' ? $this->refuse('cancelled', 'No value entered; nothing changed.') : $answer;
+    }
+
+    /**
+     * The env:validate rules for $key, run against the file as it would be after the change. A failing rule from
+     * the rules file refuses (exit code); a failing inferred check is a warning (null).
+     */
+    private function ruleFailure(string $key, EnvFile $after, bool $secret): ?int
+    {
+        $rulesPath = $this->resolve(RuleSet::FILE);
+
+        try {
+            $set = is_file($rulesPath) ? RuleSet::fromFile($rulesPath) : new RuleSet;
+            $values = EnvValues::fromFile($after);
+            $plan = $this->rulePlan($set, is_file($rulesPath) ? RuleSet::FILE : null, $values);
+
+            if (! isset($plan->rules[$key])) {
+                return null;
+            }
+
+            $report = $this->lens()->validator()->validate($values, [$key => $plan->rules[$key]], $set->messages, array_values(array_intersect($plan->inferredKeys, [$key])));
+        } catch (InvalidRulesFile $e) {
+            return $this->refuse('rules-file', $e->getMessage(), 2);
+        }
+
+        foreach ($report->failures as $failure) {
+            // The validator hides messages for keys it sees as secrets; --sensitive ones are hidden here too.
+            $why = $secret || $failure->message === null ? implode(', ', $failure->rules) : $failure->message;
+
+            if ($failure->source === ValidationFailure::INFERRED) {
+                $this->warnings[] = "{$key} fails a check inferred from config ({$why}); php artisan env:validate --show-rules-only explains it.";
+
+                continue;
+            }
+
+            return $this->refuse('rule-failed', "{$key} fails the rule in ".RuleSet::FILE." ({$why}). Nothing changed.");
+        }
+
+        return null;
     }
 
     private function readStdin(): string

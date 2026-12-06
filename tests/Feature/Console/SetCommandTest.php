@@ -276,3 +276,73 @@ it('warns when config is cached', function () {
 
     expect(implode(' ', $data['data']['warnings']))->toContain('config:clear');
 });
+
+function withRules(string $path, string $rules): void
+{
+    file_put_contents($path.'/env.rules.php', "<?php\n\nreturn {$rules};\n");
+}
+
+it('refuses a value the rules file rejects', function () {
+    $path = setProject("APP_URL=http://ok.test\n");
+    withRules($path, "['rules' => ['APP_URL' => 'url']]");
+
+    $data = setJson($path, ['key' => 'APP_URL', 'value' => 'not a url']);
+
+    expect($data['error']['code'])->toBe('rule-failed')
+        ->and($data['error']['message'])->toContain('valid URL')
+        ->and(file_get_contents($path.'/.env'))->toBe("APP_URL=http://ok.test\n");
+});
+
+it('checks rules against the file as it would be, and only for this key', function () {
+    $path = setProject("MAIL_MAILER=log\nMAIL_PASSWORD=\n");
+    withRules($path, "['rules' => ['MAIL_MAILER' => 'in:log,smtp', 'MAIL_PASSWORD' => 'required_if:MAIL_MAILER,smtp']]");
+
+    $data = setJson($path, ['key' => 'MAIL_MAILER', 'value' => 'smtp', '--new' => true]);
+
+    expect($data['data']['action'])->toBe('updated');
+});
+
+it('sees the new value when another key depends on it', function () {
+    $path = setProject("MAIL_MAILER=smtp\nMAIL_HOST=\n");
+    withRules($path, "['rules' => ['MAIL_HOST' => 'required_if:MAIL_MAILER,smtp']]");
+
+    expect(setJson($path, ['key' => 'MAIL_HOST', 'value' => 'smtp.test', '--new' => true])['data']['action'])->toBe('updated');
+});
+
+it('only warns when an inferred check fails', function () {
+    $path = setProject("DB_PORT=3306\n");
+
+    $data = setJson($path, ['key' => 'DB_PORT', 'value' => 'abc']);
+
+    expect($data['data']['action'])->toBe('updated')
+        ->and(implode(' ', $data['data']['warnings']))->toContain('DB_PORT');
+});
+
+it('runs no rules for the example file', function () {
+    $path = setProject();
+    withRules($path, "['rules' => ['APP_URL' => 'url']]");
+
+    expect(setJson($path, ['key' => 'APP_URL', 'value' => '', '--file' => '.env.example'])['data']['action'])->toBe('added');
+});
+
+it('never shows a secret in a rule failure, even with :input in the message', function () {
+    $path = setProject("APP_NAME=x\n");
+    withRules($path, "['rules' => ['APP_NAME' => 'min:40'], 'messages' => ['APP_NAME.min' => 'Got :input']]");
+
+    $data = setJson($path, ['key' => 'APP_NAME', 'value' => 'short-Typed-Value', '--sensitive' => true, '--dry-run' => true]);
+    expect($data['error']['code'])->toBe('secret-argument');
+
+    $this->artisan('env:set', ['key' => 'APP_NAME', '--sensitive' => true, '--path' => $path])
+        ->expectsQuestion('Value for APP_NAME (hidden)', 'short-Typed-Value')
+        ->doesntExpectOutputToContain('short-Typed-Value')
+        ->assertExitCode(1);
+
+    expect(file_get_contents($path.'/.env'))->toBe("APP_NAME=x\n");
+});
+
+it('exits 2 when the rules file is broken', function () {
+    $path = setProject("APP_NAME=x\n");
+    withRules($path, "'nope'");
+
+    expect(setJson($path, ['key' => 'APP_NAME', 'value' => 'y'])['error']['code'])->toBe('rules-file');
+});
