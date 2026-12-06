@@ -436,7 +436,7 @@ final class EnvAnalyzer
      * @param  array<string, EnvFile>  $files
      * @return list<string>
      */
-    private function suggestions(string $key, UsageIndex $index, array $files): array
+    public function suggestions(string $key, UsageIndex $index, array $files): array
     {
         $known = $index->keys();
         foreach ($files as $file) {

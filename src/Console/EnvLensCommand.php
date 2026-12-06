@@ -195,6 +195,17 @@ abstract class EnvLensCommand extends Command
         return $exit;
     }
 
+    /** A refusal for --json callers: the same envelope as json(), with an error instead of data. */
+    protected function jsonError(string $command, string $code, string $message, int $exit = 1): int
+    {
+        $this->line((string) json_encode(
+            ['schema' => 1, 'command' => $command, 'error' => ['code' => $code, 'message' => $message]],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        ));
+
+        return $exit;
+    }
+
     /**
      * Prints the error and returns true when the operation must be refused.
      */

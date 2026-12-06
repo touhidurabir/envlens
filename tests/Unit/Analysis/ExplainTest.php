@@ -59,3 +59,9 @@ it('masks the default of a fully dynamic key, because it could be anything', fun
 
     expect(json_encode(analyzer()->audit(EnvFile::fromString(''), null, new UsageIndex([$dynamic]))))->not->toContain('hardcoded_marker');
 });
+
+it('suggests close key names to other callers', function (): void {
+    $suggestions = analyzer()->suggestions('APP_URLL', analysisIndex(), ['.env' => EnvFile::fromString("APP_NAME=x\n")]);
+
+    expect($suggestions)->toContain('APP_URL');
+});

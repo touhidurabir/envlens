@@ -1,7 +1,9 @@
 <?php
 
 declare(strict_types=1);
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
+use Touhidurabir\EnvLens\Console\EnvLensCommand;
 
 it('exits 2 when --path does not exist', function () {
     $this->artisan('env:keys', ['--path' => '/definitely/not/here'])
@@ -36,3 +38,19 @@ it('treats any spelling of the app env file as the app env file in production', 
     'sync, other case, existing' => ['env:sync', ['source' => '.env.example', 'target' => '.ENV'], 'yes'],
     'cleanup, other case, existing' => ['env:cleanup', ['source' => '.env.example', 'target' => '.ENV'], 'yes'],
 ]);
+
+it('prints a refusal as a JSON error envelope', function () {
+    $probe = new class extends EnvLensCommand
+    {
+        protected $signature = 'envlens:probe';
+
+        protected function perform(): int
+        {
+            return $this->jsonError('envlens:probe', 'nope', 'Not allowed.');
+        }
+    };
+    $this->app->make(Kernel::class)->registerCommand($probe);
+
+    expect(Artisan::call('envlens:probe'))->toBe(1)
+        ->and(json_decode(Artisan::output(), true))->toBe(['schema' => 1, 'command' => 'envlens:probe', 'error' => ['code' => 'nope', 'message' => 'Not allowed.']]);
+});
