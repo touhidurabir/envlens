@@ -68,4 +68,4 @@ secret manager can be piped instead: `op read "op://vault/stripe/secret" | php a
 ## Limits
 
 These rules are instructions, not a sandbox: a shell can still read files. Suggest the user adds Claude Code deny
-rules (EnvLens offers them when it installs this skill) so a slip is blocked.
+rules (`php artisan env:skill` offers them) so a slip is blocked.
