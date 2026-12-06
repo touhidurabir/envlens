@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Artisan;
+use Touhidurabir\EnvLens\Env\EnvFile;
+
+function productionProject(string $env = "APP_ENV=production\nAPP_NAME=x\n"): string
+{
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', $env);
+    file_put_contents($path.'/.env.staging', "APP_NAME=s\n");
+
+    return $path;
+}
+
+it('refuses an agent in production before asking for anything', function (array $arguments) {
+    $path = productionProject();
+
+    Artisan::call('env:set', $arguments + ['--path' => $path, '--json' => true, '--force' => true]);
+    $data = json_decode(Artisan::output(), true);
+
+    expect($data['error']['code'])->toBe('production')
+        ->and($data['error']['message'])->toContain('php artisan env:set')
+        ->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n")
+        ->and(file_get_contents($path.'/.env.staging'))->toBe("APP_NAME=s\n");
+})->with([
+    'live file, no value' => [['key' => 'DB_PASSWORD']],
+    'live file, value' => [['key' => 'APP_NAME', 'value' => 'y']],
+    'other file' => [['key' => 'APP_NAME', 'value' => 'y', '--file' => '.env.staging']],
+]);
+
+it('refuses with --no-interaction in production', function () {
+    $path = productionProject();
+
+    expect(Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--force' => true, '--no-interaction' => true, '--path' => $path]))->toBe(1)
+        ->and(Artisan::output())->toContain('production');
+});
+
+it('needs --force in production, before any prompt', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--path' => $path])
+        ->expectsOutputToContain('--force')
+        ->assertExitCode(1);
+});
+
+it('asks for confirmation with --force, defaulting to no', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--force' => true, '--path' => $path])
+        ->expectsConfirmation('Change APP_NAME in .env from x to y? This is production.', 'no')
+        ->assertExitCode(1);
+
+    expect(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+
+    $this->artisan('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--force' => true, '--path' => $path])
+        ->expectsConfirmation('Change APP_NAME in .env from x to y? This is production.', 'yes')
+        ->expectsOutputToContain('Backup:')
+        ->assertExitCode(0);
+
+    expect(EnvFile::fromPath($path.'/.env')->get('APP_NAME'))->toBe('y');
+});
+
+it('asks once for a new key in production too', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'APP_URL', 'value' => 'https://x.test', '--force' => true, '--path' => $path])
+        ->expectsConfirmation('Add APP_URL to .env as https://x.test? This is production.', 'yes')
+        ->assertExitCode(0);
+
+    expect(EnvFile::fromPath($path.'/.env')->get('APP_URL'))->toBe('https://x.test');
+});
+
+it('asks for a secret twice for the live file in production', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--force' => true, '--path' => $path])
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Prod-Pa55-word')
+        ->expectsQuestion('Type it again to confirm', 'Prod-Pa55-word')
+        ->expectsConfirmation('Add DB_PASSWORD to .env (value hidden)? This is production.', 'yes')
+        ->doesntExpectOutputToContain('Prod-Pa55-word')
+        ->assertExitCode(0);
+
+    expect(EnvFile::fromPath($path.'/.env')->get('DB_PASSWORD'))->toBe('Prod-Pa55-word');
+});
+
+it('asks again after a mismatch and gives up after three tries', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--force' => true, '--path' => $path])
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'one')
+        ->expectsQuestion('Type it again to confirm', 'two')
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'three')
+        ->expectsQuestion('Type it again to confirm', 'four')
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'five')
+        ->expectsQuestion('Type it again to confirm', 'six')
+        ->assertExitCode(1);
+
+    expect(EnvFile::fromPath($path.'/.env')->has('DB_PASSWORD'))->toBeFalse();
+});
+
+it('accepts a match on the second try', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--force' => true, '--path' => $path])
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'one')
+        ->expectsQuestion('Type it again to confirm', 'two')
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Same-Value-1')
+        ->expectsQuestion('Type it again to confirm', 'Same-Value-1')
+        ->expectsConfirmation('Add DB_PASSWORD to .env (value hidden)? This is production.', 'yes')
+        ->assertExitCode(0);
+});
+
+it('asks for a secret once for another file in production', function () {
+    $path = productionProject();
+
+    $this->artisan('env:set', ['key' => 'DB_PASSWORD', '--file' => '.env.staging', '--force' => true, '--path' => $path])
+        ->expectsQuestion('Value for DB_PASSWORD (hidden)', 'Stage-Pa55')
+        ->expectsConfirmation('Add DB_PASSWORD to .env.staging (value hidden)? This is production.', 'yes')
+        ->assertExitCode(0);
+});
+
+it('allows --dry-run in production with no terminal', function () {
+    $path = productionProject();
+
+    Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--dry-run' => true, '--json' => true, '--path' => $path]);
+    $data = json_decode(Artisan::output(), true);
+
+    expect($data['data']['dry_run'])->toBeTrue()
+        ->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+});

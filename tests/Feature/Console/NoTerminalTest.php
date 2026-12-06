@@ -91,3 +91,22 @@ it('exits 2 from env:set given both --stdin and a value', function () {
 
     expect($code)->toBe(2);
 });
+
+it('refuses env:set in production with no terminal, even with --force', function () {
+    $path = noTerminalProject();
+    file_put_contents($path.'/.env', "APP_ENV=production\nAPP_NAME=x\n");
+
+    [$code, $output] = withoutTerminal($path, 'env:set', 'APP_NAME', 'y', '--force');
+
+    expect($code)->toBe(1)->and($output)->toContain('production')
+        ->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+});
+
+it('refuses env:set in production when the value is piped in', function () {
+    $path = noTerminalProject();
+    file_put_contents($path.'/.env', "APP_ENV=production\nAPP_NAME=x\n");
+
+    [$code] = withInput($path, "yes\nyes\n", 'env:set', 'DB_PASSWORD', '--stdin', '--force');
+
+    expect($code)->toBe(1)->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=production\nAPP_NAME=x\n");
+});

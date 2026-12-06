@@ -54,6 +54,19 @@ final class SetCommand extends EnvLensCommand
         }
 
         $path = $this->resolve($fileName);
+        $dryRun = (bool) $this->option('dry-run');
+        $production = ! $dryRun && $this->lens()->guard()->isProduction($this->basePath());
+
+        // Before anything prompts: nobody types a secret only to be refused.
+        if ($production && ! $this->input->isInteractive()) {
+            $file = $fileName === $this->sourceName() ? '' : " --file={$fileName}";
+
+            return $this->refuse('production', "Refusing to change env files in production without a person at a terminal. Ask the user to run it themselves: php artisan env:set {$key} --force{$file}");
+        }
+
+        if ($production && ! (bool) $this->option('force')) {
+            return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
+        }
 
         if (! is_file($path)) {
             return $this->refuse('missing-file', "{$fileName} does not exist. Create it first, for example with php artisan env:generate {$fileName}.", 2);
@@ -86,7 +99,7 @@ final class SetCommand extends EnvLensCommand
 
         $current = $target->has($key) ? $target->get($key) : null;
         $forced = (bool) $this->option('sensitive');
-        $value = $this->value($setter, $key, $current, $forced);
+        $value = $this->value($setter, $key, $current, $forced, $production && $this->isLiveEnv($path));
 
         if (is_int($value)) {
             return $value;
@@ -99,7 +112,6 @@ final class SetCommand extends EnvLensCommand
         }
 
         $change = $setter->change($target, $key, $value);
-        $dryRun = (bool) $this->option('dry-run');
 
         if ($change === null) {
             return $this->finish($key, $fileName, 'unchanged', $secret, $dryRun, null, []);
@@ -117,7 +129,15 @@ final class SetCommand extends EnvLensCommand
             }
         }
 
-        if (! $added && ! $dryRun && $this->input->isInteractive()
+        if ($production) {
+            $question = $added
+                ? "Add {$key} to {$fileName} ".($secret ? '(value hidden)' : "as {$this->shown($value)}").'?'
+                : $this->overwriteQuestion($key, $fileName, (string) $current, $value, $secret);
+
+            if (! $this->confirm($question.' This is production.', false)) {
+                return $this->refuse('cancelled', 'Nothing changed.');
+            }
+        } elseif (! $added && ! $dryRun && $this->input->isInteractive()
             && ! $this->confirm($this->overwriteQuestion($key, $fileName, (string) $current, $value, $secret), true)) {
             return $this->refuse('cancelled', 'Nothing changed.');
         }
@@ -142,7 +162,7 @@ final class SetCommand extends EnvLensCommand
     }
 
     /** The value from the argument, --stdin or a prompt; an exit code when there is none to use. */
-    private function value(KeySetter $setter, string $key, ?string $current, bool $forced): string|int
+    private function value(KeySetter $setter, string $key, ?string $current, bool $forced, bool $twice): string|int
     {
         $argument = $this->argument('value');
 
@@ -170,10 +190,28 @@ final class SetCommand extends EnvLensCommand
             return $this->refuse('no-value', "No value given for {$key}. Ask the user to run php artisan env:set {$key} in a separate terminal and type the value there.");
         }
 
-        $hidden = $setter->isSecret($key, '', $current, $forced);
-        $answer = $hidden ? password("Value for {$key} (hidden)") : text("Value for {$key}");
+        if (! $setter->isSecret($key, '', $current, $forced)) {
+            $answer = text("Value for {$key}");
 
-        return $answer === '' ? $this->refuse('cancelled', 'No value entered; nothing changed.') : $answer;
+            return $answer === '' ? $this->refuse('cancelled', 'No value entered; nothing changed.') : $answer;
+        }
+
+        // A production secret for the app's own env file is typed twice, like a password change.
+        for ($attempt = 1; $attempt <= ($twice ? 3 : 1); $attempt++) {
+            $answer = password("Value for {$key} (hidden)");
+
+            if ($answer === '') {
+                return $this->refuse('cancelled', 'No value entered; nothing changed.');
+            }
+
+            if (! $twice || password('Type it again to confirm') === $answer) {
+                return $answer;
+            }
+
+            $this->warn('The two entries do not match.');
+        }
+
+        return $this->refuse('mismatch', 'The entries did not match three times; nothing changed.');
     }
 
     /**
