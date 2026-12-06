@@ -18,6 +18,8 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
   - [`env:keys`](#envkeys)
   - [`env:compare`](#envcompare)
   - [`env:audit`](#envaudit)
+    - [Git checks](#git-checks)
+    - [`--git-history`](#--git-history)
   - [`env:explain`](#envexplain)
   - [`env:generate`](#envgenerate)
   - [`env:sync`](#envsync)
@@ -40,7 +42,7 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
 
 `.env` files drift. Keys get added in one environment and forgotten in `.env.example`, old keys linger after the
 code that read them is gone, `env()` calls creep into application code (where they break once config is cached),
-and secrets leak into terminals and CI logs. EnvLens reads your `config/` and application code **statically**
+and secrets leak into terminals, CI logs and git history. EnvLens reads your `config/` and application code **statically**
 (it never executes them), lines that up against your env files, and tells you what is used, unused, missing or
 risky. Its write commands edit files losslessly and make backups, and every value of a sensitive key is masked in
 output.
@@ -224,7 +226,7 @@ are empty in the target but not in the source. Differing values never fail. Exit
 ### `env:audit`
 
 ```bash
-php artisan env:audit [--file=] [--example=] [--vendor] [--fail-on=error] [--ci] [--update-baseline] [--json] [--path=] [-v]
+php artisan env:audit [--file=] [--example=] [--vendor] [--fail-on=error] [--ci] [--update-baseline] [--git-history] [--json] [--path=] [-v]
 ```
 
 Checks your env files and every `env()` call, then tells you what to fix first. The output, top to bottom:
@@ -268,7 +270,12 @@ Findings, in fix order:
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `example-secret` | warning (error with `--ci`) | A sensitive key has a real-looking value in the example file, on any line, including commented-out ones. Names the key and line, never the value. |
+| `env-tracked` | error | Git tracks the env file, so every secret in it is committed. |
+| `env-not-ignored` | error | Git doesn't ignore the env file, so one `git add .` commits it. |
+| `example-secret` | warning (error with `--ci`) | A sensitive key has a real-looking value in a committed file: the example file, or another env file git tracks (`.env.production`, `.env.backup`). Every line counts, including commented-out ones. Names the key and line, never the value. |
+| `secret-in-frontend` | error | A `VITE_*` or `MIX_*` key is sensitive by name or value, or its value references a key that is sensitive by name or value (one level deep). The frontend build ships it to the browser. A reference to the key's own name, such as Laravel's `VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`, is allowed. |
+| `example-matches-env` | warning (not with `--ci`) | A sensitive key has the same value in `.env` and the example: a real secret copied into the example, or filler never replaced in `.env`. |
+| `history-secret` | warning (only with `--git-history`) | A sensitive key had a real-looking value in an env file at some point in git history. |
 | `syntax` | error | A line phpdotenv cannot parse (the message never includes the value). |
 | `missing-required` | error | A [required](#required-keys) key absent from the file. |
 | `undeclared-key` | error (only with `--ci`) | Config reads it with no default, but the example file doesn't list it. |
@@ -277,6 +284,8 @@ Findings, in fix order:
 | `duplicate-key` | warning | Defined twice in the file (the last one wins). |
 | `no-example` | warning | No example file: teammates can't tell which keys to set, and only `envlens.required` marks keys as required. |
 | `example-drift` | warning | In `.env` but not in the example, or in the example but not in `.env` (keys the app reads are reported as `missing-*` instead). |
+| `env-permissions` | warning (not with `--ci`) | Other users on the machine can read or change the env file, or its group can change it. `600`, or `640` for a web server's group, is fine. Not checked on Windows. |
+| `history-incomplete` | warning (only with `--git-history`) | A shallow clone, so the history check saw only part of the history. |
 | `dynamic-key` | warning | A key built at runtime (`env("{$p}_TOKEN")`), which can't be checked statically. |
 | `scan-warning` | warning | A config or code file could not be read or parsed, or no config files were scanned. |
 | `unused-key` | info | In the file, nothing reads it. |
@@ -292,6 +301,62 @@ read. With `--json`, `data` holds `usages`, `findings` (each with `detail` and a
 
 `--ci` checks config and code against the example file alone, with no `.env`, and `--update-baseline` accepts its current
 findings. See [CI setup](#ci-setup). Inside GitHub Actions, `env:audit` also prints annotations.
+
+#### Git checks
+
+When the project is a git repository, `env:audit` (with or without `--ci`) asks git about your env files. It only reads,
+with `git ls-files`, `check-ignore`, `cat-file` and `rev-parse` (plus `log` for `--git-history`), run without a shell. Without git, or outside a repository, these
+checks are skipped.
+
+- **`env-tracked`:** the env file is committed. Run `git rm --cached .env`, add `.env` to `.gitignore`, and rotate every
+  secret it held, because they stay in git history. This is checked first, so a `.env` that's listed in `.gitignore` but
+  was committed anyway is still caught.
+- **`env-not-ignored`:** nothing is committed yet, but `.env` isn't in `.gitignore`.
+- **Other tracked env files** (`.env.production`, `.env.backup`, `docker/app.env`, but not `vendor/`, `node_modules/` or
+  `*.encrypted`) are read as committed, not as they are on disk, and checked like the example file. Files in
+  `ci.allow_files` (by default `.env.testing`, `.env.dusk*` and `.env.ci`, which teams commit with a test `APP_KEY`)
+  are skipped.
+
+#### `--git-history`
+
+```bash
+php artisan env:audit --git-history
+```
+
+Looks at every version of every env file in git history and reports each sensitive key that ever had a real-looking
+value, once per file:
+
+```
+   WARN  history-secret (2)
+  DB_PASSWORD ........................ .env since 3fa1c2d9 2025-03-14 · still in use
+  STRIPE_SECRET ...................... .env.example since 8b0e41aa 2025-06-02 · changed since
+```
+
+- **Where it looks:** every branch and tag, the reflog (so a commit you amended away still counts) and merge commits.
+- **What "still in use" means:** in a normal audit, it compares the committed values with today's `.env`, in memory.
+  "Still in use" means the secret is public and still live: rotate it now. "Changed since" means you should check the old
+  one was revoked.
+- **Values are never shown,** in the terminal or in `--json`.
+- **It only warns.** History can't change without rewriting it, so these findings don't fail `--ci` unless you pass
+  `--fail-on=warning`, and `--update-baseline` can accept them.
+- **It is slower,** so it only runs when you ask for it. Expect a few seconds on a repository with tens of thousands of
+  commits.
+- **Without a repository** it exits 2 rather than passing.
+
+What it can't see:
+
+- Branches you never fetched, GitHub pull request refs and forks.
+- Objects git has already garbage-collected (GitHub may still have them).
+- Secrets in files that aren't named like env files, in submodules, or behind Git LFS. A dedicated scanner such as
+  gitleaks or trufflehog covers those.
+- Objects a partial clone (`--filter=blob:none`) never downloaded. EnvLens doesn't fetch them; it reports
+  `history-incomplete` with how many versions it couldn't read.
+- Values that count as filler (see [What these checks can't catch](#what-these-checks-cant-catch)), and references more
+  than one level deep in `secret-in-frontend`.
+- A shallow clone's missing history. CI checkouts are shallow by default, which gives `history-incomplete`; set
+  `fetch-depth: 0` on `actions/checkout`.
+
+Deleting a commit doesn't make a pushed secret private again. Rotate it.
 
 ### `env:explain`
 
@@ -672,7 +737,7 @@ There are two checks, because real values only exist in some places:
 
 | Check | Where it runs | What it needs | What it catches |
 |---|---|---|---|
-| `env:audit --ci` | Every pull request | Your code and `.env.example` | A key config reads that the example doesn't list, a secret committed in the example, `env()` outside config, a broken example file |
+| `env:audit --ci` | Every pull request | Your code, `.env.example` and git | A key config reads that the example doesn't list, a committed or unignored `.env`, a secret in a committed env file or a frontend key, `env()` outside config, a broken example file |
 | `env:validate` | Your deploy pipeline | Real values | A value of the wrong type, a key that must be set, a production setting that's wrong |
 
 ### Set up the pull request check
@@ -722,6 +787,7 @@ env:
 | `--example=` | `env:audit` | The example file to check. Default `files.example`. |
 | `--vendor` | `env:audit` | Also scans the config of every vendor package. |
 | `--update-baseline` | `env:audit --ci` | Accepts current findings, so only new ones block. |
+| `--git-history` | `env:audit` | Also looks for secrets in every version of every env file in git history. Warnings only; needs `fetch-depth: 0` in CI. |
 | `--json` | both | Machine-readable output, with no annotations. |
 | `--from-env` | `env:validate` | Reads the process environment instead of a file. |
 | `--file=` | `env:validate` | The env file to check. Default `files.source`. |
@@ -738,13 +804,17 @@ says**, so a misconfigured gate can't pass by checking nothing. If your config l
 
 | Finding | Severity | Fix |
 |---|---|---|
+| `env-tracked` | error | `git rm --cached .env`, add it to `.gitignore`, and **rotate every secret it held.** |
+| `env-not-ignored` | error | Add `.env` to `.gitignore`. |
 | `undeclared-key` | error | Add `KEY=` to the example. If it isn't required, also list it in [`optional`](#required-keys). |
 | `example-secret` | error | Blank the value and **rotate the secret: it stays in git history.** If the value is meant to be there, list the key in `ci.allow_values`. |
+| `secret-in-frontend` | error | Remove the key and read the secret on the server. If it's a public key, add it to `sensitive.except`. |
 | `env-outside-config` | error | Read it in a config file and use `config()`. |
 | `syntax` | error | Fix the line in the example file. |
 | `scan-warning` | error | Fix the PHP file EnvLens couldn't parse. |
 | `duplicate-key` | warning | Keep one definition. |
 | `dynamic-key` | warning | Use a literal key, or list the possible keys in `required`. |
+| `history-secret`, `history-incomplete` | warning (with `--git-history`) | Rotate the secret, or accept it with `--update-baseline`; fetch the full history. |
 | `unused-key`, `stale-baseline` | info | Remove the key; run `--update-baseline`. |
 
 ### Adopting it on an existing app
@@ -757,9 +827,10 @@ php artisan env:audit --ci --update-baseline
 git add envlens-baseline.json
 ```
 
-This records the current `undeclared-key` and `env-outside-config` findings, and from then on **only new ones block**.
-Entries hold a code, a key and sometimes a file, never a value or a line number, so moving code doesn't invalidate them.
-A secret, a syntax error or a scan failure is never accepted. When you fix an entry, it's reported as `stale-baseline`
+This records the current `undeclared-key` and `env-outside-config` findings (and `history-secret`, with `--git-history`),
+and from then on **only new ones block**. Entries hold a code, a key and sometimes a file, never a value or a line number,
+so moving code doesn't invalidate them. A secret in a current file, a committed `.env`, a syntax error or a scan failure
+is never accepted. When you fix an entry, it's reported as `stale-baseline`
 (info, never failing); running `--update-baseline` again removes it. To watch before blocking, use `--fail-on=none`.
 
 ### Validate before you deploy
@@ -784,10 +855,12 @@ install it as a regular dependency to run it on the server itself.
 
 ### What these checks can't catch
 
-- **A secret under an innocent name.** `example-secret` goes by key names and connection strings, so
-  `PARTNER_CONFIG=sk_live_...` isn't caught. Use a dedicated scanner such as gitleaks for that.
+- **A secret under an innocent name, in an unknown format.** Key names, connection strings and well-known formats (Stripe,
+  GitHub, AWS, Slack, Google, OpenAI, Anthropic, SendGrid, JWTs, PEM private keys) are recognised, but
+  `PARTNER_CONFIG=8f3a...` isn't. Use a dedicated scanner such as gitleaks for that.
 - **A weak password that looks like filler.** Values such as `secret`, `password` or anything containing those words count
-  as placeholders, so example files don't fail on their filler values.
+  as placeholders, so example files don't fail on their filler values. In a normal audit, `example-matches-env` still
+  catches one that is the same in `.env` and the example.
 - **Keys built at runtime.** `env("{$p}_TOKEN")` can't be checked statically, so it's reported as `dynamic-key`.
 - **Keys read outside `env()`.** `getenv()`, `$_ENV` and `$_SERVER` reads count as used, so cleanup keeps those keys, but
   `undeclared-key` only looks at `env()`.
@@ -803,9 +876,11 @@ install it as a regular dependency to run it on the server itself.
 | `files.example` | `.env.example` | Default example file for every command (`target` argument, `--example`). |
 | `required` | `[]` | Globs of keys you declare required, in addition to the keys listed in the example file (see [Required keys](#required-keys)). |
 | `optional` | `POSTMARK_API_KEY`, `RESEND_API_KEY` | Globs of keys that are never required, even when the example file lists them, and that `env:audit --ci` doesn't ask the example to list. `required` beats this. |
-| `sensitive.keys` | `APP_KEY`, `PASSWORD`, `SECRET`, `TOKEN`, `BEARER` | Exact key names treated as sensitive. |
-| `sensitive.patterns` | `*_KEY`, `*_SECRET`, `*_SECRET_*`, `*_PASSWORD`, `*_PASS`, `*_TOKEN`, `*_PRIVATE*`, `*_DSN`, `*_CREDENTIALS*`, `*_SALT`, `*_PASSPHRASE`, `*_PWD`, `*_AUTH`, `*_WEBHOOK*`, `*_PASSWD`, `*APIKEY`, `*_PASSWORD_*`, `*_TOKEN_*`, `*_KEY_*`, `*_BEARER`, `*AUTH_HEADER*` | Case-insensitive globs for sensitive keys. A value that is a connection string with credentials (`scheme://user:password@host`) also makes its key sensitive. |
-| `sensitive.except` | `*_PUBLIC_KEY`, `VITE_*_KEY`, `AUTH_PASSWORD_*`, `*_TOKEN_TABLE`, `*_TOKEN_TTL`, `*_TOKEN_LIFETIME`, `*_KEY_PREFIX` | Globs exempted from the patterns above. |
+| `sensitive.keys` | `APP_KEY`, `APP_PREVIOUS_KEYS`, `PASSWORD`, `SECRET`, `TOKEN`, `BEARER`, `VITE_*SECRET*`, `VITE_*PRIVATE*`, `MIX_*SECRET*`, `MIX_*PRIVATE*` | Key names (or globs) that are always sensitive, even when `except` matches them. Add a key here to force it. The frontend globs keep `VITE_STRIPE_SECRET_KEY` sensitive despite the `VITE_*_KEY` exception. |
+| `sensitive.patterns` | `*_KEY`, `*SECRET*`, `*PASSWORD*`, `*PASSWD*`, `*_PASS`, `*_PW`, `*_PWD`, `*_TOKEN`, `*_TOKEN_*`, `*_PRIVATE*`, `*_DSN`, `*_CREDENTIALS*`, `*_SALT`, `*_PASSPHRASE`, `*_AUTH`, `*_WEBHOOK*`, `*APIKEY`, `*_KEY_*`, `*_BEARER`, `*AUTH_HEADER*`, `*_CONNECTION_STRING`, `*_PAT` | Case-insensitive globs for sensitive keys. A value that is a connection string with credentials (`scheme://user:password@host`) also makes its key sensitive. |
+| `sensitive.except` | `*_PUBLIC_KEY`, `VITE_*_KEY`, `AUTH_PASSWORD_*`, `*_TOKEN_TABLE`, `*_TOKEN_TTL`, `*_TOKEN_LIFETIME`, `*_TOKEN_PREFIX`, `*_KEY_PREFIX` | Globs exempted from `patterns`. Add publishable keys you're happy to expose here, such as `STRIPE_KEY` or `PUSHER_APP_KEY`. |
+| `sensitive.detect_values` | `true` | Also treat a value as a secret, under any key name, when it has a well-known format: a PEM private key, Stripe, GitHub, AWS, Slack, Google, OpenAI, Anthropic, SendGrid, a JWT, or a connection string with `Password=` or `AccountKey=`. |
+| `sensitive.frontend` | `VITE_*`, `MIX_*` | Keys the frontend build ships to the browser. One that is sensitive, or references a sensitive `${KEY}`, is `secret-in-frontend`. |
 | `scan.config_paths` | `['config']` | Config directories to scan, relative to the project base path or absolute. |
 | `scan.code_paths` | `app`, `routes`, `database`, `resources/views`, `bootstrap` | Code directories scanned for `env()` calls, relative or absolute. |
 | `scan.exclude` | `vendor`, `storage`, `node_modules`, `bootstrap/cache` | Paths skipped while scanning. |
@@ -819,6 +894,7 @@ install it as a regular dependency to run it on the server itself.
 | `generate.skip_defaults` | `APP_ENV`, `APP_DEBUG` | Keys that `env:generate` and `env:sync` never fill with a config default (so an example never says `APP_ENV=production`). |
 | `production_environments` | `['production']` | Environment names treated as production by the guard. |
 | `ci.allow_values` | `[]` | Globs of keys whose value in the example file is intended, so it isn't reported as `example-secret`. |
+| `ci.allow_files` | `.env.testing`, `.env.dusk*`, `.env.ci` | Globs of committed env files whose values are intended (a test `APP_KEY`, for example), matched against the path or the file name. Neither the tracked-file check nor `--git-history` reports them, **even a real secret**, so keep production values out of those files. Set it to `[]` to check them too. |
 
 All commands accept `--path=` to point at another project base path; file arguments resolve relative to it.
 Exit codes: `0` ok, `1` problems found (`--strict`, `--fail-on`, a failed rule, an unknown key in `env:explain`) or an action was
@@ -853,8 +929,11 @@ optional.
 - **Masking.** Values are masked by default: the first two characters then `••••`, or just `••••` for values of
   four characters or fewer; empty values show as `(empty)`. `--reveal` shows non-sensitive values only;
   sensitive values (including connection strings with credentials) are never printed or copied.
-- **Secrets in the example file.** `env:audit` reports a sensitive key with a real-looking value there, on every line,
-  because the example is committed. `env:validate` prints only the failed rule's name for a sensitive key.
+- **Secrets in committed files.** `env:audit` reports a sensitive key with a real-looking value in the example file or any
+  other env file git tracks, on every line, and fails when `.env` itself is tracked or not ignored. `--git-history` does
+  the same for every past version. `env:validate` prints only the failed rule's name for a sensitive key.
+- **Git is only read.** EnvLens runs `git ls-files`, `check-ignore`, `cat-file`, `log` and `rev-parse` as argument lists,
+  with no shell, and never changes the repository. Values from history are compared in memory and never printed.
 - **Production guard.** It trips if the running app's environment **or** the target project's `.env` `APP_ENV` is
   listed in `production_environments`. In production `--reveal` and `--with-values` are refused, and write commands
   (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's

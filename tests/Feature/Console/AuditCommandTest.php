@@ -94,6 +94,7 @@ it('says so when there is nothing to report', function () {
     }
     mkdir($path.'/config');
     file_put_contents($path.'/config/app.php', "<?php\n\nreturn ['name' => env('APP_NAME', 'x')];\n");
+    chmod($path.'/.env', 0600);
 
     expect(audit(['--path' => $path]))->toMatch('/PASS\s+0 errors · 0 warnings · 0 info/')->toContain('No issues found.');
 });
@@ -186,7 +187,7 @@ it('puts a secret committed in the example file first, without its value', funct
 
     $output = audit(['--path' => $path, '--fail-on' => 'none']);
 
-    expect($output)->toContain('1. Blank 1 real-looking secret in the example file (.env.example:14) and rotate it')
+    expect($output)->toContain('1. Blank 1 real-looking secret in committed files (.env.example:14) and rotate it')
         ->toMatch('/WARN\s+example-secret \(1\)/')
         ->toMatch('/example-secret\s+a sensitive key has a real-looking value/')
         ->not->toContain('sk_live_marker');
@@ -200,3 +201,54 @@ it('exits 2 when a named example file does not exist, but only warns about the d
     unlink($path.'/.env.example');
     expect(audit(['--path' => $path, '--fail-on' => 'none']))->toContain('no-example');
 });
+
+it('warns when a sensitive value in .env was copied into the example, without printing it', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "\nMAIL_PASSWORD=MyPasswordProd2024!\n", FILE_APPEND);
+    file_put_contents($path.'/.env.example', "\nMAIL_PASSWORD=MyPasswordProd2024!\n", FILE_APPEND);
+
+    $output = audit(['--path' => $path, '--fail-on' => 'none']);
+
+    expect($output)->toMatch('/WARN\s+example-matches-env \(1\)/')
+        ->toContain('Check 1 sensitive key with the same value in .env and the example file (MAIL_PASSWORD)')
+        ->toMatch('/example-matches-env\s+a sensitive key has the same value/')
+        ->not->toContain('MyPasswordProd2024');
+});
+
+it('warns when other users can read the env file', function () {
+    $path = fixtureProject('basic');
+    chmod($path.'/.env', 0644);
+
+    Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+    $found = array_values(array_filter(json_decode(Artisan::output(), true)['data']['findings'], fn (array $f) => $f['code'] === 'env-permissions'));
+
+    expect($found)->toHaveCount(1)
+        ->and($found[0]['severity'])->toBe('warning')
+        ->and($found[0]['detail'])->toBe('mode 0644')
+        ->and($found[0]['hint'])->toContain('chmod 600 .env');
+
+    // The hint's alternatives must clear the warning: 600, or 640 for a web server's group.
+    foreach ([0600, 0640] as $mode) {
+        chmod($path.'/.env', $mode);
+        Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+
+        expect(Artisan::output())->not->toContain('env-permissions');
+    }
+
+    foreach ([0660, 0604] as $mode) {
+        chmod($path.'/.env', $mode);
+        Artisan::call('env:audit', ['--path' => $path, '--json' => true]);
+
+        expect(Artisan::output())->toContain('env-permissions');
+    }
+})->skip(! posixPermissions(), 'POSIX file modes only');
+
+it('does not check permissions in --ci, which reads no env file', function () {
+    $path = fixtureProject('stock-13');
+    file_put_contents($path.'/.env', "APP_NAME=x\n");
+    chmod($path.'/.env', 0666);
+
+    Artisan::call('env:audit', ['--ci' => true, '--path' => $path, '--json' => true]);
+
+    expect(Artisan::output())->not->toContain('env-permissions');
+})->skip(! posixPermissions(), 'POSIX file modes only');

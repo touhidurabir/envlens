@@ -72,6 +72,7 @@ function analyzer(array $allow = [], array $required = [], array $optional = [],
         $required,
         $optional,
         $allowValues,
+        ['VITE_*', 'MIX_*'],
     );
 }
 
@@ -101,6 +102,42 @@ afterEach(function (): void {
 
     $GLOBALS['envLensTempDirs'] = [];
 });
+
+/**
+ * A copy of a fixture project (removed after the test) made a git repository with a local identity
+ * and no signing, plus $files (relative path => contents). Nothing is committed.
+ *
+ * @param  array<string, string>  $files
+ */
+function gitRepo(array $files = [], string $fixture = 'basic'): string
+{
+    $dir = fixtureProject($fixture);
+
+    foreach ($files as $path => $contents) {
+        @mkdir(dirname($dir.'/'.$path), 0777, true);
+        file_put_contents($dir.'/'.$path, $contents);
+    }
+
+    git($dir, 'init', '-q');
+    git($dir, 'config', 'user.email', 'test@example.com');
+    git($dir, 'config', 'user.name', 'Test');
+    git($dir, 'config', 'commit.gpgsign', 'false');
+
+    return $dir;
+}
+
+/** Runs git in $dir and returns its output; fails the test when git fails. */
+function git(string $dir, string ...$args): string
+{
+    $command = 'git -C '.escapeshellarg($dir).' '.implode(' ', array_map(escapeshellarg(...), $args)).' 2>&1';
+    exec($command, $output, $exit);
+
+    if ($exit !== 0) {
+        throw new RuntimeException("git failed ({$exit}): {$command}\n".implode("\n", $output));
+    }
+
+    return implode("\n", $output);
+}
 
 /** False on Windows, which has no POSIX file modes (only a read-only flag) and no read-only directories. */
 function posixPermissions(): bool

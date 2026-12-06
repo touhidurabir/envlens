@@ -45,6 +45,7 @@ class EnvLensServiceProvider extends ServiceProvider
             $this->stringList('envlens.sensitive.keys'),
             $this->stringList('envlens.sensitive.patterns'),
             $this->stringList('envlens.sensitive.except'),
+            (bool) config('envlens.sensitive.detect_values', true),
         ));
         $this->app->singleton(EnvWriter::class, fn (Application $app): EnvWriter => new EnvWriter(
             $app->make(Filesystem::class),
@@ -62,6 +63,8 @@ class EnvLensServiceProvider extends ServiceProvider
             $this->stringList('envlens.required'),
             $this->stringList('envlens.optional'),
             $this->stringList('envlens.ci.allow_values'),
+            // A config published before 1.2 has no `frontend` key (the merge is shallow): keep the check on.
+            $this->stringList('envlens.sensitive.frontend', ['VITE_*', 'MIX_*']),
         ));
         $this->app->singleton(EnvGenerator::class, fn (Application $app): EnvGenerator => new EnvGenerator(
             $app->make(SensitivityDetector::class),
@@ -105,10 +108,11 @@ class EnvLensServiceProvider extends ServiceProvider
     }
 
     /**
+     * @param  list<string>  $default  used when the key is absent
      * @return list<string>
      */
-    private function stringList(string $key): array
+    private function stringList(string $key, array $default = []): array
     {
-        return array_values(array_map(strval(...), (array) config($key)));
+        return array_values(array_map(strval(...), (array) config($key, $default)));
     }
 }

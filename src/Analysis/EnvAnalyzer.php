@@ -30,6 +30,7 @@ final class EnvAnalyzer
      * @param  list<string>  $required  globs of keys declared required (envlens.required)
      * @param  list<string>  $optional  globs of keys that are never required (envlens.optional)
      * @param  list<string>  $allowValues  globs of keys allowed a value in the example file (envlens.ci.allow_values)
+     * @param  list<string>  $frontend  globs of keys the frontend build exposes (envlens.sensitive.frontend)
      */
     public function __construct(
         private readonly SensitivityDetector $sensitivity,
@@ -38,6 +39,7 @@ final class EnvAnalyzer
         private readonly array $required = [],
         private readonly array $optional = [],
         private readonly array $allowValues = [],
+        private readonly array $frontend = [],
     ) {}
 
     /**
@@ -210,8 +212,11 @@ final class EnvAnalyzer
         }
 
         if ($example !== null) {
-            array_push($findings, ...$this->exampleSecrets($example));
+            $secrets = $this->secretsIn($example);
+            array_push($findings, ...$secrets, ...$this->matchingSecrets($file, $example, $secrets));
         }
+
+        array_push($findings, ...$this->frontendSecrets($example === null ? [$file] : [$file, $example]));
 
         foreach ($index->warnings() as $warning) {
             $findings[] = new Finding(FindingCode::ScanWarning, $warning, hint: 'Fix the file so EnvLens can scan it.');
@@ -255,7 +260,7 @@ final class EnvAnalyzer
             }
         }
 
-        array_push($findings, ...$this->syntaxFindings($example), ...$this->exampleSecrets($example, Severity::Error));
+        array_push($findings, ...$this->syntaxFindings($example), ...$this->secretsIn($example, Severity::Error), ...$this->frontendSecrets([$example]));
 
         foreach ($index->warnings() as $warning) {
             $findings[] = new Finding(FindingCode::ScanWarning, $warning, hint: 'Fix the file so EnvLens can scan it.', severityOverride: Severity::Error);
@@ -590,13 +595,261 @@ final class EnvAnalyzer
     }
 
     /**
-     * Sensitive keys with a real-looking value in the example file. Every line counts, not just the
+     * Frontend keys (VITE_*, MIX_*) that hold a secret: the build copies them into JavaScript anyone
+     * can download. A key counts when it is sensitive itself, by name (even empty: it is meant to hold
+     * one) or by value, or when its value references a key that is sensitive by name or by its value in
+     * the same file. A reference that mirrors the key's own name (`VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`,
+     * Laravel's convention for publishable keys) is left alone unless the referenced value is plainly a
+     * secret (`STRIPE_KEY=sk_live_...`); so is a key `except` exempts by name,
+     * unless its value or another reference gives it away. References are followed one level deep.
+     * A key is reported once, from the first file.
+     *
+     * @param  list<EnvFile>  $files
+     * @return list<Finding>
+     */
+    private function frontendSecrets(array $files): array
+    {
+        $findings = [];
+        $seen = [];
+
+        foreach ($files as $file) {
+            foreach ($file->keys() as $key) {
+                if (isset($seen[$key]) || ! Glob::matchesAny($this->frontend, $key)) {
+                    continue;
+                }
+
+                $value = (string) $file->get($key);
+                $why = '';
+
+                if (! $this->sensitivity->isSensitive($key, $value)) {
+                    preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/', $value, $refs);
+                    $secret = array_values(array_filter(
+                        array_unique($refs[1]),
+                        // A same-name copy is allowed for a public key, not for one whose value is plainly a secret.
+                        fn (string $ref): bool => str_ends_with($key, '_'.$ref)
+                            ? $this->sensitivity->isSecretValue((string) $file->get($ref))
+                            : $this->sensitivity->isSensitive($ref, $file->get($ref)),
+                    ));
+
+                    if ($secret === []) {
+                        continue;
+                    }
+
+                    $why = ' · references '.implode(' and ', $secret);
+                }
+
+                $seen[$key] = true;
+                $line = $this->firstLine($file, $key);
+                $findings[] = new Finding(
+                    FindingCode::SecretInFrontend,
+                    "{$key} is a frontend key holding a secret".($why === '' ? '' : ' ('.substr($why, strlen(' · ')).')'),
+                    $key,
+                    $file->path(),
+                    $line,
+                    $this->label($file).':'.$line.$why,
+                    "The frontend build ships {$key} to the browser. Remove it and read the secret on the server instead.",
+                );
+            }
+        }
+
+        return $findings;
+    }
+
+    /**
+     * Sensitive keys whose example value equals the env file's value. That catches a real secret
+     * copied into the example even when it looks like filler (`MyPasswordProd2024!` contains a filler
+     * word), and an env file still holding the example's filler. Whole-value filler (`password`,
+     * `null`, `${VAR}`) is skipped, and so are keys example-secret already reports.
+     *
+     * @param  list<Finding>  $secrets  the example-secret findings for the example file
+     * @return list<Finding>
+     */
+    private function matchingSecrets(EnvFile $file, EnvFile $example, array $secrets): array
+    {
+        $reported = array_map(static fn (Finding $f): ?string => $f->key, $secrets);
+        $label = $this->label($file);
+        $exampleLabel = $this->label($example);
+        $findings = [];
+
+        foreach ($example->keys() as $key) {
+            $value = (string) $example->get($key);
+
+            if ($value === ''
+                || $value !== $file->get($key)
+                || in_array($key, $reported, true)
+                || ! $this->sensitivity->isSensitive($key, $value)
+                || $this->sensitivity->isFiller($value)
+                || Glob::matchesAny($this->allowValues, $key)) {
+                continue;
+            }
+
+            $line = $this->firstLine($example, $key);
+            $findings[] = new Finding(
+                FindingCode::ExampleMatchesEnv,
+                "{$key} has the same value in {$label} and {$exampleLabel}",
+                $key,
+                $example->path(),
+                $line,
+                "{$exampleLabel}:{$line}",
+                "If it is a real secret, blank it in {$exampleLabel} and rotate it. If it is filler, set a real value in {$label}.",
+            );
+        }
+
+        return $findings;
+    }
+
+    /**
+     * Sensitive keys with a real-looking value in any version of an env file in git history, one finding
+     * per path and key, in order of first appearance. With the current env file, each says whether a
+     * committed value is still the one in use. Values are compared in memory and never kept in a finding.
+     *
+     * @param  list<array{commit: string, date: string, path: string, blob: string}>  $versions  newest first
+     * @param  array<string, string>  $contents  blob => contents; versions without contents are skipped
+     * @return list<Finding>
+     */
+    public function history(array $versions, array $contents, ?EnvFile $current): array
+    {
+        /** @var array<string, array{path: string, key: string, commit: string, date: string, values: array<string, true>}> $seen */
+        $seen = [];
+
+        foreach (array_reverse($versions) as $version) {
+            if (! isset($contents[$version['blob']])) {
+                continue;
+            }
+
+            foreach (EnvFile::fromString($contents[$version['blob']])->assignments() as $line) {
+                $key = (string) $line->key;
+                $value = (string) $line->value;
+
+                if ($value === ''
+                    || ! $this->sensitivity->isSensitive($key, $value)
+                    || $this->sensitivity->isPlaceholder($value)
+                    || Glob::matchesAny($this->allowValues, $key)) {
+                    continue;
+                }
+
+                $id = $version['path']."\0".$key;
+                $seen[$id] ??= ['path' => $version['path'], 'key' => $key, 'commit' => $version['commit'], 'date' => $version['date'], 'values' => []];
+                $seen[$id]['values'][hash('sha256', $value)] = true;
+            }
+        }
+
+        $findings = [];
+
+        foreach ($seen as $leak) {
+            $key = $leak['key'];
+            $count = count($leak['values']);
+            $commit = substr($leak['commit'], 0, 8);
+            $date = substr($leak['date'], 0, 10);
+            $now = $current?->get($key);
+            $inUse = $now !== null && $now !== '' && isset($leak['values'][hash('sha256', $now)]);
+            $state = match (true) {
+                $current === null => '',
+                $inUse => ' · still in use',
+                $now === null => ' · not in '.$this->label($current).' now',
+                $now === '' => ' · empty in '.$this->label($current).' now',
+                default => ' · changed since',
+            };
+
+            $findings[] = new Finding(
+                FindingCode::HistorySecret,
+                "{$key} was committed in {$leak['path']}: {$count} ".($count === 1 ? 'value' : 'values').", first in {$commit} on {$date}",
+                $key,
+                $leak['path'],
+                null,
+                "{$leak['path']} since {$commit} {$date}{$state}",
+                $inUse
+                    ? "Rotate {$key} now: the value in use today is in git history, and deleting the commit does not un-publish it."
+                    : "Make sure every committed {$key} was revoked: it stays in git history, and deleting the commit does not un-publish it.",
+            );
+        }
+
+        return $findings;
+    }
+
+    /** Part of the history could not be seen (a shallow clone, unreadable objects), so it cannot vouch for it. */
+    public function historyIncomplete(string $message, string $hint): Finding
+    {
+        return new Finding(FindingCode::HistoryIncomplete, $message, hint: $hint);
+    }
+
+    /**
+     * An env file other users can access at all, or its group can change (POSIX `mode & 0027`). Group
+     * read (0640) is allowed, for a web server that reads the file through its group.
+     *
+     * @param  int  $mode  the file's permission bits, e.g. 0644
+     * @return list<Finding>
+     */
+    public function permissions(EnvFile $file, int $mode): array
+    {
+        $mode &= 0777;
+
+        if (($mode & 0027) === 0) {
+            return [];
+        }
+
+        $label = $this->label($file);
+        $octal = sprintf('%04o', $mode);
+        $what = ($mode & 0022) !== 0 ? 'read and change' : 'read';
+
+        return [new Finding(
+            FindingCode::EnvPermissions,
+            "Other users on this machine can {$what} {$label} (mode {$octal})",
+            null,
+            $file->path(),
+            null,
+            "mode {$octal}",
+            "Run chmod 600 {$label} (or 640 if the web server reads it through its group).",
+        )];
+    }
+
+    /**
+     * What git knows about the env file: tracked (committed, the worse case) or not ignored (one
+     * `git add` away). Null facts mean git could not answer, and nothing is reported.
+     *
+     * @param  string  $relative  the env file's path relative to the project, as git sees it
+     * @return list<Finding>
+     */
+    public function exposure(EnvFile $file, string $relative, ?bool $tracked, ?bool $ignored): array
+    {
+        $label = $this->label($file);
+
+        if ($tracked === true) {
+            return [new Finding(
+                FindingCode::EnvTracked,
+                "{$label} is tracked by git, so every value in it is committed",
+                null,
+                $file->path(),
+                null,
+                $relative,
+                "Run git rm --cached {$relative}, add {$label} to .gitignore, and rotate every secret it held: they stay in git history.",
+            )];
+        }
+
+        if ($ignored === false) {
+            return [new Finding(
+                FindingCode::EnvNotIgnored,
+                "{$label} is not ignored by git, so one git add can commit every secret in it",
+                null,
+                $file->path(),
+                null,
+                $relative,
+                "Add {$label} to .gitignore.",
+            )];
+        }
+
+        return [];
+    }
+
+    /**
+     * Sensitive keys with a real-looking value in a committed file: the example file, or another env
+     * file git tracks (`.env.production`, `.env.backup`). Every line counts, not just the
      * value that wins: a commented-out or overridden secret is committed all the same. Findings
      * name the key and line only, never the value.
      *
      * @return list<Finding>
      */
-    private function exampleSecrets(EnvFile $example, ?Severity $severity = null): array
+    public function secretsIn(EnvFile $example, ?Severity $severity = null): array
     {
         $label = $this->label($example);
         $findings = [];
