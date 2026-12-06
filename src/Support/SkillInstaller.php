@@ -14,6 +14,9 @@ final class SkillInstaller
 {
     public const SHIPPED = __DIR__.'/../../resources/boost/skills/envlens/SKILL.md';
 
+    /** The always-loaded note (Boost's guideline for this package). */
+    public const GUIDELINE = __DIR__.'/../../resources/boost/guidelines/core.blade.php';
+
     /** Agent => skills directory, relative to the project (Boost's defaults). */
     public const AGENTS = ['claude' => '.claude/skills', 'codex' => '.agents/skills', 'cursor' => '.cursor/skills'];
 

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Touhidurabir\EnvLens\Console;
 
+use RuntimeException;
+use Touhidurabir\EnvLens\Support\AgentNotes;
+use Touhidurabir\EnvLens\Support\ClaudeSettings;
 use Touhidurabir\EnvLens\Support\SkillInstaller;
 
 use function Laravel\Prompts\multiselect;
@@ -19,13 +22,19 @@ final class SkillCommand extends EnvLensCommand
 
     private const NAMES = ['claude' => 'Claude Code', 'codex' => 'Codex', 'cursor' => 'Cursor'];
 
+    /** The always-loaded instructions file of each agent that has one. */
+    private const NOTES = ['claude' => 'CLAUDE.md', 'codex' => 'AGENTS.md'];
+
+    private const DENY = ['Read(./.env)', 'Read(./.env.*)'];
+
     protected function perform(): int
     {
         $installer = $this->laravel->make(SkillInstaller::class);
         $base = $this->basePath();
         $force = (bool) $this->option('force');
+        $boost = $installer->boostInstalled($base);
 
-        if ($installer->boostInstalled($base) && ! $force) {
+        if ($boost && ! $force) {
             $this->info('Laravel Boost is installed, and it installs the EnvLens skill for the agents you use: run php artisan boost:update. Use --force to write the files anyway.');
 
             return 0;
@@ -46,6 +55,68 @@ final class SkillCommand extends EnvLensCommand
                 'skipped-edited' => "kept {$target}: you edited it. Use --force to replace it.",
             });
         }
+
+        // Boost's guideline already puts the note in these files.
+        if (! $boost) {
+            $this->offerNotes($base, array_values(array_intersect_key(self::NOTES, array_flip($agents))));
+        }
+
+        return in_array('claude', $agents, true) ? $this->offerDenyRules($base) : 0;
+    }
+
+    /**
+     * @param  list<string>  $files
+     */
+    private function offerNotes(string $base, array $files): void
+    {
+        if ($files === []) {
+            return;
+        }
+
+        $text = (string) file_get_contents(SkillInstaller::GUIDELINE);
+        $names = implode(', ', $files);
+
+        if (! $this->input->isInteractive()) {
+            $this->newLine();
+            $this->line("  Tip: add this to {$names} so agents see it in every session:");
+            $this->line(AgentNotes::START."\n".rtrim($text)."\n".AgentNotes::END);
+
+            return;
+        }
+
+        if (! $this->confirm("Add a short \"never read .env\" note to {$names}?", false)) {
+            return;
+        }
+
+        foreach ($files as $file) {
+            $backup = (new AgentNotes)->write($base.'/'.$file, $text, $this->backupDir());
+            $this->line("  Added the EnvLens note to {$file}.".($backup === null ? '' : ' Backup: '.$this->relativePath($backup)));
+        }
+    }
+
+    private function offerDenyRules(string $base): int
+    {
+        $rules = implode(' and ', self::DENY);
+
+        if (! $this->input->isInteractive()) {
+            $this->line("  Tip: deny rules {$rules} in .claude/settings.json stop Claude Code reading env files.");
+
+            return 0;
+        }
+
+        if (! $this->confirm("Add deny rules {$rules} to .claude/settings.json?", false)) {
+            return 0;
+        }
+
+        try {
+            $backup = (new ClaudeSettings)->addDenyRules($base.'/.claude/settings.json', self::DENY, $this->backupDir());
+        } catch (RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return 1;
+        }
+
+        $this->line('  Deny rules are in .claude/settings.json.'.($backup === null ? '' : ' Backup: '.$this->relativePath($backup)));
 
         return 0;
     }
