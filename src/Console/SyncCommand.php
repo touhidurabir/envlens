@@ -45,6 +45,11 @@ final class SyncCommand extends EnvLensCommand
         $force = (bool) $this->option('force');
         $sourceName = $this->stringArgument('source', $this->sourceName());
         $targetName = $this->stringArgument('target', $this->exampleName());
+
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
+        }
+
         $production = $this->writesToProduction($this->resolve($targetName));
 
         $source = $this->envFile($sourceName);

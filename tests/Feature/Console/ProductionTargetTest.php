@@ -280,3 +280,35 @@ it('says when an env file exists but cannot be read', function () {
 
     expect($exit)->toBe(2)->and(json_decode(Artisan::output(), true)['error']['message'])->toStartWith('File cannot be read: ');
 });
+
+it('only writes files named like env files', function (string $command, callable $arguments, string $target) {
+    $path = localProject();
+    $before = is_file($path.'/'.$target) ? file_get_contents($path.'/'.$target) : null;
+
+    $exit = Artisan::call($command, $arguments($target) + ['--path' => $path, '--force' => true, '--json' => true]);
+
+    expect($exit)->toBe(2)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('not-env-file')
+        ->and(is_file($path.'/'.$target) ? file_get_contents($path.'/'.$target) : null)->toBe($before);
+})->with([
+    'env:sync' => ['env:sync', fn (string $target): array => ['source' => '.env', 'target' => $target]],
+    'env:generate' => ['env:generate', fn (string $target): array => ['target' => $target]],
+    'env:cleanup' => ['env:cleanup', fn (string $target): array => ['source' => '.env', 'target' => $target]],
+])->with(['artisan', 'composer.json', 'config/app.php', 'storage/envlens/backups/notes.txt']);
+
+it('writes every usual env file name', function (string $target) {
+    config(['envlens.files.example' => 'env.dist']);
+    $path = localProject();
+
+    expect(Artisan::call('env:generate', ['target' => $target, '--path' => $path, '--force' => true, '--json' => true]))->toBe(0)
+        ->and(is_file($path.'/'.$target))->toBeTrue();
+})->with(['.env.example', '.env.production', 'docker/app.env', 'env.dist']);
+
+it('treats a trailing slash as the same file', function () {
+    $production = liveProductionProject();
+
+    Artisan::call('env:sync', ['source' => '.env', 'target' => $production.'/.env/', '--path' => localProject(), '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($production.'/.env'))->toBe(PRODUCTION_ENV);
+});

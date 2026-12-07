@@ -133,6 +133,20 @@ abstract class EnvLensCommand extends Command
         return $file->path() !== null && is_file($file->path()) ? $file : null;
     }
 
+    /** `.env`, `.env.*`, `*.env`, or the configured source and example names, so no other file can be written. */
+    protected function isEnvFileName(string $path): bool
+    {
+        $name = basename(str_replace('\\', '/', $path));
+
+        return preg_match('/^\.env(\..+)?$|.\.env$/i', $name) === 1
+            || in_array($name, [basename($this->sourceName()), basename($this->exampleName())], true);
+    }
+
+    protected function refuseFileName(string $name): int
+    {
+        return $this->refuseWith((string) $this->getName(), 'not-env-file', "{$name} is not an env file. {$this->getName()} writes .env, .env.* and *.env files only.", 2);
+    }
+
     /** True when $path is an app's own env file (envlens.files.source), which production never writes. */
     protected function isLiveEnv(string $path): bool
     {
@@ -226,6 +240,7 @@ abstract class EnvLensCommand extends Command
      */
     private static function canonical(string $path): string
     {
+        $path = rtrim($path, '/\\');
         $real = realpath($path);
 
         if ($real !== false) {

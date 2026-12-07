@@ -43,6 +43,11 @@ final class CleanupCommand extends EnvLensCommand
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
         $targetName = $this->stringOption('file', $this->stringArgument('target', $this->exampleName()));
+
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
+        }
+
         $production = $this->writesToProduction($this->resolve($targetName));
         $target = $this->envFile($targetName);
         $targetPath = (string) $target->path();

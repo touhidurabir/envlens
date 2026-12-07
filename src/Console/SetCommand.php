@@ -61,7 +61,7 @@ final class SetCommand extends EnvLensCommand
         $dryRun = (bool) $this->option('dry-run');
 
         if (! $this->isEnvFileName($path)) {
-            return $this->refuse('not-env-file', "{$fileName} is not an env file. env:set writes .env, .env.* and *.env files only.", 2);
+            return $this->refuseFileName($fileName);
         }
 
         if (! is_file($path)) {
@@ -489,15 +489,6 @@ final class SetCommand extends EnvLensCommand
         $hint = $suggestions === [] ? '' : ' Did you mean '.implode(', ', $suggestions).'?';
 
         return "{$key} is not in {$fileName}, the example file, or the app's config or code.{$hint} If it is a new key, add --new.";
-    }
-
-    /** `.env`, `.env.*`, `*.env`, or the configured source and example names, so env:set can't edit other files. */
-    private function isEnvFileName(string $path): bool
-    {
-        $name = basename(str_replace('\\', '/', $path));
-
-        return preg_match('/^\.env(\..+)?$|.\.env$/i', $name) === 1
-            || in_array($name, [basename($this->sourceName()), basename($this->exampleName())], true);
     }
 
     private function isExample(string $path): bool

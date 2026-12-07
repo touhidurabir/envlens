@@ -45,6 +45,11 @@ final class GenerateCommand extends EnvLensCommand
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
         $targetName = $this->stringArgument('target', $this->exampleName());
+
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
+        }
+
         $production = $this->writesToProduction($this->resolve($targetName));
 
         if ($production && $withValues) {
