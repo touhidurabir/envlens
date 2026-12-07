@@ -107,6 +107,11 @@ final class EnvWriter
             }
         }
 
+        // Only now: a failed write must not cost an old backup.
+        if ($backup !== null) {
+            Backups::prune($backup, array_key_exists('keep_backups', $this->options) ? $this->options['keep_backups'] : Backups::KEEP);
+        }
+
         return $backup;
     }
 

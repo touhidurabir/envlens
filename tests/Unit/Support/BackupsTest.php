@@ -87,3 +87,74 @@ it('accepts a project that sits in a folder called public', function (): void {
 
     expect(is_file(Backups::copy("$dir/public/app/NOTES.md", "$dir/public/app/storage/envlens/backups")))->toBeTrue();
 });
+
+/**
+ * Empty files named $names in a new backup directory.
+ *
+ * @param  list<string>  $names
+ */
+function backupsNamed(array $names): string
+{
+    $dir = fixtureProject('basic').'/backups';
+    mkdir($dir);
+    array_map(fn (string $name) => touch($dir.'/'.$name), $names);
+
+    return $dir;
+}
+
+it('keeps the newest backups of a file, counting the new one', function (): void {
+    $dir = backupsNamed(['.env.20260101000000', '.env.20260103000000', '.env.20260102000000-2', '.env.20260102000000-10', '.env.20260102000000']);
+    touch($dir.'/.env.20260104000000');
+
+    Backups::prune($dir.'/.env.20260104000000', 3);
+
+    expect(array_values(array_diff((array) scandir($dir), ['.', '..'])))
+        ->toBe(['.env.20260102000000-10', '.env.20260103000000', '.env.20260104000000']);
+});
+
+it('only removes backups of the same file', function (): void {
+    $others = ['.env.staging.20260101000000', '.env.example.20260101000000', 'x.env.20260101000000', '.env.2026', '.env.20260101000000.txt', 'laravel.log', '.gitignore'];
+    $dir = backupsNamed([...$others, '.env.20260101000000', '.env.20260102000000']);
+
+    Backups::prune($dir.'/.env.20260102000000', 1);
+
+    expect(array_diff($others, (array) scandir($dir)))->toBe([])
+        ->and(is_file($dir.'/.env.20260101000000'))->toBeFalse()
+        ->and(is_file($dir.'/.env.20260102000000'))->toBeTrue();
+});
+
+it('never removes the backup it just made, even when the clock went back', function (): void {
+    $dir = backupsNamed(['.env.20270101000000', '.env.20270102000000', '.env.20260101000000']);
+
+    Backups::prune($dir.'/.env.20260101000000', 2);
+
+    expect(array_values(array_diff((array) scandir($dir), ['.', '..'])))->toBe(['.env.20260101000000', '.env.20270102000000']);
+});
+
+it('keeps every backup when the limit is 0 or not a positive number', function (mixed $limit): void {
+    $dir = backupsNamed(['.env.20260101000000', '.env.20260102000000', '.env.20260103000000']);
+
+    Backups::prune($dir.'/.env.20260103000000', $limit);
+
+    expect(glob($dir.'/.env.*'))->toHaveCount(3);
+})->with([0, '0', -1, null, false, 'all', '']);
+
+it('reads the limit from an env() string', function (): void {
+    $dir = backupsNamed(['.env.20260101000000', '.env.20260102000000']);
+
+    Backups::prune($dir.'/.env.20260102000000', '1');
+
+    expect(glob($dir.'/.env.*'))->toHaveCount(1);
+});
+
+it('applies envlens.write.keep_backups to copies of other files', function (): void {
+    $dir = backupsNamed(['NOTES.md.20260101000000', 'NOTES.md.20260102000000']);
+    file_put_contents(dirname($dir).'/NOTES.md', 'x');
+    config(['envlens.write.keep_backups' => 2]);
+
+    $backup = Backups::copy(dirname($dir).'/NOTES.md', $dir);
+
+    expect(glob($dir.'/NOTES.md.*'))->toHaveCount(2)
+        ->and(is_file($backup))->toBeTrue()
+        ->and(is_file($dir.'/NOTES.md.20260101000000'))->toBeFalse();
+});

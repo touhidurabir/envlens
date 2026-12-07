@@ -926,6 +926,7 @@ install it as a regular dependency to run it on the server itself.
 | `cleanup.keep` | `VITE_*`, `SAIL_*`, `WWWUSER`, `WWWGROUP`, `FORWARD_*`, `PHP_CLI_SERVER_WORKERS`, `APP_RUNNING_IN_CONSOLE`, `APP_*_CACHE`, `APP_BASE_PATH`, `LARAVEL_*` | Globs of keys that `env:cleanup` never removes (read by Laravel internals outside config). |
 | `write.backup` | `true` | Back up a file before modifying it (see [Safety model](#safety-model)). |
 | `write.backup_path` | `storage/envlens/backups` | Backup directory, relative to the project base path or absolute. |
+| `write.keep_backups` | `10` | Backups kept of each file, the new one included. Older ones are deleted after a write. `0` keeps them all. |
 | `write.group_by_prefix` | `true` | Insert new keys after the last key sharing their prefix (`MAIL_*` next to `MAIL_*`); otherwise append at the end. |
 | `write.header_comment` | `true` | Put a `# Added by envlens ...` comment above appended keys. |
 | `write.remove_attached_comments` | `true` | When removing a key, also remove the comment lines directly above it (no blank line between). A comment that starts a block and runs into more than one key is a section heading, and stays until the last of those keys goes. |
@@ -995,12 +996,15 @@ optional.
 - **Lossless writes.** Files are parsed into lines and untouched lines are re-emitted byte for byte (comments,
   quoting, `export` prefixes, multi-line values, CRLF). File mode and symlinks are preserved.
 - **Backups.** Before modifying a file EnvLens copies it to `storage/envlens/backups/<file>.YmdHis` (a `-N`
-  suffix is added if that name is taken), keeping the file's mode. The directory (`write.backup_path`) is created
-  `0700`, and set back to `0700` on later writes unless it also holds other files. It must not be a symlink itself (its
-  parents may be). EnvLens changes nothing when the directory is in `public/`, or a link directly in `public/` or in
-  `filesystems.links` leads to it: never link all of `storage/`, only `storage/app/public`. It can't see a download route
-  or a wrong web root, so for stricter setups use an absolute path outside the project, such as `/var/backups/my-app`. Its own `.gitignore` (`*` and `!.gitignore`) keeps backups out of git. Turn backups off with
-  `write.backup`.
+  suffix is added if that name is taken), keeping the file's mode. Change the directory with `write.backup_path`, or turn
+  backups off with `write.backup`.
+  - **Private.** The directory is created `0700`, and set back to `0700` on later writes unless it also holds other files.
+    Its own `.gitignore` keeps backups out of git. It must not be a symlink itself; its parents may be.
+  - **Not on the web.** Nothing is written when the directory is in `public/`, or a link directly in `public/` or in
+    `filesystems.links` leads to it. Link only `storage/app/public`, never all of `storage/`. EnvLens can't see a download
+    route or a wrong web root, so for stricter setups use an absolute path outside the project (`/var/backups/my-app`).
+  - **Limited.** The newest 10 backups of each file are kept and older ones deleted, so old secrets don't pile up
+    (`write.keep_backups`; `0` keeps all). Files with the same name count together, so give each project its own directory.
 - **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
 
 ## Using EnvLens with AI agents

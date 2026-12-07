@@ -9,6 +9,9 @@ use RuntimeException;
 /** A private copy of a file before EnvLens changes it, named `<basename>.<YmdHis>` in the backup directory. */
 final class Backups
 {
+    /** How many backups of a file are kept when envlens.write.keep_backups is not set (a config published before it). */
+    public const KEEP = 10;
+
     public static function copy(string $path, string $dir): string
     {
         $dir = rtrim($dir, '/\\');
@@ -26,8 +29,34 @@ final class Backups
         }
 
         @chmod($backup, 0600);
+        self::prune($backup, config('envlens.write.keep_backups', self::KEEP));
 
         return $backup;
+    }
+
+    /**
+     * Remove the oldest backups of the file $backup is a copy of, so that $limit are left with $backup among them.
+     * Anything but a positive number keeps them all. A backup that can't be removed is left: the write is done.
+     */
+    public static function prune(string $backup, mixed $limit): void
+    {
+        $limit = is_numeric($limit) ? (int) $limit : 0;
+        $new = basename($backup);
+
+        if ($limit < 1 || preg_match('/^(.+)\.\d{14}(?:-\d+)?$/D', $new, $m) !== 1) {
+            return;
+        }
+
+        $dir = dirname($backup);
+        $others = preg_grep('/^'.preg_quote($m[1], '/').'\.\d{14}(-\d+)?$/D', array_diff(@scandir($dir) ?: [], [$new])) ?: [];
+        // Natural order puts -10 after -2.
+        rsort($others, SORT_NATURAL);
+
+        foreach (array_slice($others, $limit - 1) as $old) {
+            if (is_file($dir.'/'.$old)) {
+                @unlink($dir.'/'.$old);
+            }
+        }
     }
 
     /**
