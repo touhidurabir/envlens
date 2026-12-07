@@ -60,7 +60,7 @@ final class SyncCommand extends EnvLensCommand
         if ($production) {
             // The app's own env file is never written in production, --force or not.
             if ($live && ! $dryRun) {
-                return $this->refuseWith('env:sync', 'production', "Refusing to write to {$targetName} in production. Add the keys by hand, or sync on a non-production machine.");
+                return $this->refuseWith('env:sync', 'production', "Refusing to write to {$targetName} in production. Only a person should add the keys there, at a terminal with php artisan env:set KEY --force; or sync on a non-production machine.");
             }
 
             if ($withValues) {

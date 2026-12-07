@@ -76,6 +76,7 @@ final class SkillInstaller
         }
 
         $edited = false;
+        $backup = null;
         $path = $basePath.'/'.$this->target($agent);
         $shipped = (string) file_get_contents(self::SHIPPED);
         [, $body] = self::split($shipped);
@@ -96,13 +97,17 @@ final class SkillInstaller
             }
 
             if ($edited) {
-                Backups::copy($path, $backupDir ?? dirname($path));
+                $backup = Backups::copy($path, $backupDir ?? dirname($path));
             }
         }
 
         $created = ! is_file($path);
         $this->files->ensureDirectoryExists(dirname($path));
         $this->files->put($path, (string) preg_replace('/^metadata:\n/m', "metadata:\n  envlens-hash: ".hash('sha256', $body)."\n", $shipped, 1));
+
+        if ($backup !== null) {
+            Backups::prune($backup, Backups::limit());
+        }
 
         return $created ? 'created' : ($edited ? 'replaced-edited' : 'updated');
     }

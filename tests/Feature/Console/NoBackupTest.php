@@ -145,3 +145,30 @@ it('names --no-backup when the backup directory is refused', function () {
 
     expect(EnvFile::fromPath($path.'/.env')->get('APP_NAME'))->toBe('x');
 });
+
+it('does not promise a backup that will not be made', function (array $options, bool $configured, bool $promised) {
+    $path = exposedProject("APP_ENV=local\nORPHAN_KEY=1\n");
+    file_put_contents($path.'/.env.example', "APP_ENV=\n");
+    config(['envlens.write.backup' => $configured]);
+
+    Artisan::call('env:cleanup', $options + ['source' => '.env.example', 'target' => '.env', '--dry-run' => true, '--path' => $path]);
+    $output = Artisan::output();
+
+    expect($output)->toContain('it is lost on removal')
+        ->and(str_contains($output, 'a backup is kept'))->toBe($promised);
+})->with([
+    'default' => [[], true, true],
+    '--no-backup' => [['--no-backup' => true], true, false],
+    'write.backup off' => [[], false, false],
+]);
+
+it('does not ask about a backup when env:sync makes a new file', function () {
+    $path = exposedProject();
+
+    $this->artisan('env:sync', ['source' => '.env.example', 'target' => '.env.fresh', '--no-backup' => true, '--path' => $path])
+        ->expectsChoice('Copy values for which keys? (secrets are never copied)', [], ['APP_ENV' => 'APP_ENV  (empty)'])
+        ->expectsConfirmation('Write 2 keys to .env.fresh?', 'yes')
+        ->assertExitCode(0);
+
+    expect(is_file($path.'/.env.fresh'))->toBeTrue();
+});

@@ -80,3 +80,19 @@ it('reports a write failure as a JSON error', function () {
 
     expect($code)->toBe(1)->and(json_decode(Artisan::output(), true)['error']['code'])->toBe('write-failed');
 });
+
+it('reports a --path that does not exist as a JSON error', function () {
+    $exit = Artisan::call('env:keys', ['--path' => '/definitely/not/here', '--json' => true]);
+
+    expect($exit)->toBe(2)
+        ->and(json_decode(Artisan::output(), true)['error'] ?? null)->toBe(['code' => 'missing-path', 'message' => 'Path not found: /definitely/not/here']);
+});
+
+it('leaves a production env file to a person, not to an edit by hand', function (string $command) {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "APP_ENV=production\n");
+
+    Artisan::call($command, ['source' => '.env.example', 'target' => '.env', '--path' => $path, '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['message'])->toContain('Only a person')->not->toContain('by hand');
+})->with(['env:sync', 'env:cleanup']);

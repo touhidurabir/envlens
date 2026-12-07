@@ -46,8 +46,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 ### Changed
 - **Only the newest 10 backups of each file are kept**; older ones are deleted after a write, also with a config
   published before 1.2. Set the new `write.keep_backups` to `0` to keep them all.
-- With `--json`, a missing env file, a production refusal or a failed write is reported as a JSON `error` object
-  (`missing-file`, `production`, `write-failed`) instead of a text line.
+- With `--json`, a missing env file or `--path`, a production refusal or a failed write is reported as a JSON `error`
+  object (`missing-file`, `missing-path`, `production`, `write-failed`) instead of a text line.
 - A name in `sensitive.keys` is now sensitive even when `sensitive.except` matches it.
 - The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
   names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`

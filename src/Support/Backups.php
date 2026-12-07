@@ -13,6 +13,7 @@ final class Backups
     /** How many backups of a file are kept when envlens.write.keep_backups is not set (a config published before it). */
     public const KEEP = 10;
 
+    /** A copy of $path in $dir. Call prune() once the change it is for has been written. */
     public static function copy(string $path, string $dir): string
     {
         $dir = rtrim($dir, '/\\');
@@ -25,7 +26,6 @@ final class Backups
         }
 
         @chmod($backup, 0600);
-        self::prune($backup, config('envlens.write.keep_backups', self::KEEP));
 
         return $backup;
     }
@@ -45,6 +45,11 @@ final class Backups
         }
 
         return $dir.'/'.$name.($last < 0 ? '' : '-'.($last + 1));
+    }
+
+    public static function limit(): mixed
+    {
+        return config('envlens.write.keep_backups', self::KEEP);
     }
 
     /**
@@ -85,14 +90,15 @@ final class Backups
             throw UnsafeBackupDirectory::link($dir);
         }
 
-        $public = self::publicPathTo($dir);
+        self::refusePublic($dir);
 
-        if ($public !== null) {
-            throw UnsafeBackupDirectory::public($dir, $public);
-        }
+        if (! is_dir($dir)) {
+            if (! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
+                throw new RuntimeException("envlens: could not create backup directory [{$dir}].");
+            }
 
-        if (! is_dir($dir) && ! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
-            throw new RuntimeException("envlens: could not create backup directory [{$dir}].");
+            // A link in public/ to a folder that did not exist until now leads here only from now on.
+            self::refusePublic($dir);
         }
 
         // A configured folder that also holds other files keeps its mode: the app may need to read it.
@@ -106,6 +112,15 @@ final class Backups
 
         if (! is_file($ignore) && @file_put_contents($ignore, "*\n!.gitignore\n") === false) {
             throw new RuntimeException("envlens: could not write [{$ignore}].");
+        }
+    }
+
+    private static function refusePublic(string $dir): void
+    {
+        $public = self::publicPathTo($dir);
+
+        if ($public !== null) {
+            throw UnsafeBackupDirectory::public($dir, $public);
         }
     }
 

@@ -41,6 +41,7 @@ final class AgentNotes
 
         $backup = Backups::copy($path, $backupDir);
         $this->put($path, $updated);
+        Backups::prune($backup, Backups::limit());
 
         return $backup;
     }

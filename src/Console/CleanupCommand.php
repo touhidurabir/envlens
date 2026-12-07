@@ -51,7 +51,7 @@ final class CleanupCommand extends EnvLensCommand
         if ($production && ! $dryRun) {
             // The app's own env file is never written in production, --force or not.
             if ($live) {
-                return $this->refuseWith('env:cleanup', 'production', "Refusing to remove keys from {$targetName} in production. Remove them by hand, or clean up on a non-production machine.");
+                return $this->refuseWith('env:cleanup', 'production', "Refusing to remove keys from {$targetName} in production. Only a person should remove them there; or clean up on a non-production machine.");
             }
 
             if (! $force) {
@@ -125,9 +125,10 @@ final class CleanupCommand extends EnvLensCommand
 
             if ($lost > 0) {
                 $this->newLine();
+                $keptBackup = $this->makesBackup() ? ' (a backup is kept)' : '';
                 $this->warn($lost === 1
-                    ? "  1 key has a value in {$targetName}; it is lost on removal (a backup is kept)."
-                    : "  {$lost} keys have values in {$targetName}; they are lost on removal (a backup is kept).");
+                    ? "  1 key has a value in {$targetName}; it is lost on removal{$keptBackup}."
+                    : "  {$lost} keys have values in {$targetName}; they are lost on removal{$keptBackup}.");
             }
         }
 

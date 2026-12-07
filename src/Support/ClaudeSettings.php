@@ -50,6 +50,7 @@ final class ClaudeSettings
         $settings->permissions = $permissions;
         $backup = Backups::copy($path, $backupDir);
         $this->put($path, $settings);
+        Backups::prune($backup, Backups::limit());
 
         return $backup;
     }

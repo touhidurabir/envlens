@@ -456,3 +456,30 @@ it('keeps the newest backups when many writes fall in one second', function (int
 
     expect($kept)->toBe(range(25 - $keep, 24));
 })->with([1, 2, 10]);
+
+it('removes no old backup when the file cannot be replaced', function (): void {
+    $dir = fixtureProject('basic');
+    mkdir("$dir/app-env");
+    mkdir("$dir/backups");
+    file_put_contents("$dir/app-env/.env", "OLD=1\n");
+    touch("$dir/backups/.env.20260101000000");
+
+    // The clock is read between the temporary file and the rename: lock the folder there, so only the rename fails.
+    $now = Carbon::create(2026, 10, 27);
+    Carbon::setTestNow(function () use ($dir, $now) {
+        chmod("$dir/app-env", 0500);
+
+        return $now;
+    });
+
+    try {
+        expect(fn () => writer(['keep_backups' => 1])->write("$dir/app-env/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups"))
+            ->toThrow(RuntimeException::class, 'could not replace');
+    } finally {
+        Carbon::setTestNow();
+        chmod("$dir/app-env", 0700);
+    }
+
+    expect(is_file("$dir/backups/.env.20260101000000"))->toBeTrue()
+        ->and(file_get_contents("$dir/app-env/.env"))->toBe("OLD=1\n");
+})->skipOnWindows();

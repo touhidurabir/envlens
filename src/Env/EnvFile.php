@@ -37,7 +37,7 @@ final class EnvFile
             throw EnvFileNotFound::at($path);
         }
 
-        $contents = file_get_contents($path);
+        $contents = @file_get_contents($path);
 
         if ($contents === false) {
             throw EnvFileNotFound::at($path);

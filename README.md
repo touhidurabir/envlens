@@ -932,7 +932,7 @@ install it as a regular dependency to run it on the server itself.
 | `write.header_comment` | `true` | Put a `# Added by envlens ...` comment above appended keys. |
 | `write.remove_attached_comments` | `true` | When removing a key, also remove the comment lines directly above it (no blank line between). A comment that starts a block and runs into more than one key is a section heading, and stays until the last of those keys goes. |
 | `generate.skip_defaults` | `APP_ENV`, `APP_DEBUG` | Keys that `env:generate` and `env:sync` never fill with a config default (so an example never says `APP_ENV=production`). |
-| `production_environments` | `['production']` | Environment names treated as production by the guard. |
+| `production_environments` | `['production']` | Environment names treated as production by the guard. Patterns such as `prod*` work. |
 | `ci.allow_values` | `[]` | Globs of keys whose value in the example file is intended, so it isn't reported as `example-secret`. |
 | `ci.allow_files` | `.env.testing`, `.env.dusk*`, `.env.ci` | Globs of committed env files whose values are intended (a test `APP_KEY`, for example), matched against the path or the file name. Neither the tracked-file check nor `--git-history` reports them, **even a real secret**, so keep production values out of those files. Set it to `[]` to check them too. |
 
@@ -976,7 +976,9 @@ optional.
   with no shell, and never changes the repository. Values from history are compared in memory and never printed.
 - **Production guard.** It trips if the running app's environment **or** `APP_ENV` in the `.env` of the running app, of
   `--path` or of any app the target file belongs to (a folder above it with `artisan` or `composer.json`) is listed in
-  `production_environments`, so `--env`, `--path` and absolute paths don't get around it. In production `--reveal` and `--with-values` are refused, and write commands
+  `production_environments`, so `--env`, `--path` and absolute paths don't get around it.
+  **Put `APP_ENV=production` in the production `.env` itself**: if only the server sets it, whoever runs the command can
+  set it to something else. In production `--reveal` and `--with-values` are refused, and write commands
   (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's
   own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
   `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
@@ -1007,7 +1009,8 @@ optional.
     `filesystems.links` leads to it. Link only `storage/app/public`, never all of `storage/`. EnvLens can't see a download
     route or a wrong web root, so for stricter setups use an absolute path outside the project (`/var/backups/my-app`).
   - **Limited.** The newest 10 backups of each file are kept and older ones deleted, so old secrets don't pile up
-    (`write.keep_backups`; `0` keeps all). Files with the same name count together, so give each project its own directory.
+    (`write.keep_backups`; `0` keeps all). Files with the same name count together, such as `.env` and
+    `docker/.env`, or two projects that share a directory.
 - **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
 
 ## Using EnvLens with AI agents
@@ -1033,7 +1036,7 @@ The skill tells an agent which EnvLens command answers which question, and to le
 |---|---|
 | Read keys, findings and comparisons with `--json`, secrets masked | See a secret value through EnvLens |
 | Set a normal value with `env:set KEY value` | Pass a secret on the command line: it asks you to run `php artisan env:set KEY` in a separate terminal |
-| Preview any write with `--dry-run --json` | Change any env file in production |
+| Preview any write with `--dry-run --json` | Change a production app's own `.env`, or any env file there with `env:set` |
 
 Claude Code's `!` prefix has no terminal to type into, so secrets are entered in a separate terminal window.
 

@@ -2,7 +2,11 @@
 
 declare(strict_types=1);
 
+use Illuminate\Filesystem\Filesystem;
+use Touhidurabir\EnvLens\Support\AgentNotes;
 use Touhidurabir\EnvLens\Support\Backups;
+use Touhidurabir\EnvLens\Support\ClaudeSettings;
+use Touhidurabir\EnvLens\Support\SkillInstaller;
 
 it('refuses a backup directory that is a link', function (): void {
     $dir = fixtureProject('basic');
@@ -147,18 +151,6 @@ it('reads the limit from an env() string', function (): void {
     expect(glob($dir.'/.env.*'))->toHaveCount(1);
 });
 
-it('applies envlens.write.keep_backups to copies of other files', function (): void {
-    $dir = backupsNamed(['NOTES.md.20260101000000', 'NOTES.md.20260102000000']);
-    file_put_contents(dirname($dir).'/NOTES.md', 'x');
-    config(['envlens.write.keep_backups' => 2]);
-
-    $backup = Backups::copy(dirname($dir).'/NOTES.md', $dir);
-
-    expect(glob($dir.'/NOTES.md.*'))->toHaveCount(2)
-        ->and(is_file($backup))->toBeTrue()
-        ->and(is_file($dir.'/NOTES.md.20260101000000'))->toBeFalse();
-});
-
 it('names a backup after the last one of the same second, never in a gap before it', function (): void {
     $this->travelTo('2026-10-27 00:00:00');
     $dir = backupsNamed(['NOTES.md.20261027000000-2', 'NOTES.md.20261027000000-11', 'NOTES.md.20261026000000-99', 'OTHER.md.20261027000000-50']);
@@ -187,3 +179,71 @@ it('refuses a public backup directory spelled in another case', function (callab
     'the folder' => [fn (string $dir): string => "$dir/PUBLIC/sub/backups"],
     'a parent' => [fn (string $dir): string => dirname($dir).'/'.strtoupper(basename($dir)).'/public/sub/backups'],
 ]);
+
+it('refuses a directory that a link in public/ leads to once it exists', function (): void {
+    $dir = webProject();
+    symlink("$dir/storage/envlens", "$dir/public/files");
+
+    expect(fn () => Backups::copy("$dir/NOTES.md", "$dir/storage/envlens/backups"))->toThrow(RuntimeException::class, 'public/files')
+        ->and(glob("$dir/storage/envlens/backups/*"))->toBe([]);
+})->skipOnWindows();
+
+it('follows a link in filesystems.links to where it leads now, not only to where it should', function (): void {
+    $dir = webProject();
+    mkdir("$dir/public/nested");
+    symlink("$dir/storage", "$dir/public/nested/storage");
+    config(['filesystems.links' => ["$dir/public/nested/storage" => "$dir/storage/app/public"]]);
+
+    expect(fn () => Backups::copy("$dir/NOTES.md", "$dir/storage/envlens/backups"))->toThrow(RuntimeException::class, 'nested/storage');
+})->skipOnWindows();
+
+it('makes no backup in a directory it cannot keep out of git', function (): void {
+    $dir = backupsNamed([]);
+    mkdir($dir.'/.gitignore');
+    file_put_contents(dirname($dir).'/NOTES.md', 'x');
+
+    expect(fn () => Backups::copy(dirname($dir).'/NOTES.md', $dir))->toThrow(RuntimeException::class, '.gitignore')
+        ->and(glob($dir.'/NOTES.md.*'))->toBe([]);
+});
+
+it('keeps 10 when the config was published before keep_backups', function (): void {
+    config(['envlens.write' => ['backup' => true]]);
+
+    expect(Backups::limit())->toBe(10);
+});
+
+it('keeps the old backups when the file could not be written after all', function (callable $write, string $file, string $contents): void {
+    $dir = fixtureProject('basic');
+    config(['envlens.write.keep_backups' => 1]);
+    @mkdir(dirname("$dir/$file"), 0777, true);
+    mkdir("$dir/backups");
+    file_put_contents("$dir/$file", $contents);
+    touch("$dir/backups/".basename($file).'.20260101000000');
+    chmod("$dir/$file", 0444);
+
+    if (is_writable("$dir/$file")) {
+        $this->markTestSkipped('This user can write every file.');
+    }
+
+    expect(fn () => $write($dir, "$dir/$file"))->toThrow(Exception::class)
+        ->and(is_file("$dir/backups/".basename($file).'.20260101000000'))->toBeTrue();
+
+    chmod("$dir/$file", 0644);
+})->with([
+    'note' => [fn (string $dir, string $path) => (new AgentNotes)->write($path, 'Use EnvLens.', "$dir/backups"), 'AGENTS.md', 'x'],
+    'settings' => [fn (string $dir, string $path) => (new ClaudeSettings)->addDenyRules($path, ['Read(./.env)'], "$dir/backups"), '.claude/settings.json', '{}'],
+    'skill' => [fn (string $dir, string $path) => (new SkillInstaller(new Filesystem))->install($dir, 'claude', true, "$dir/backups"), '.claude/skills/envlens/SKILL.md', "---\nname: envlens\n---\nmine\n"],
+]);
+
+it('removes old backups once a note is written', function (): void {
+    $dir = fixtureProject('basic');
+    config(['envlens.write.keep_backups' => 1]);
+    mkdir("$dir/backups");
+    file_put_contents("$dir/AGENTS.md", 'x');
+    touch("$dir/backups/AGENTS.md.20260101000000");
+
+    (new AgentNotes)->write("$dir/AGENTS.md", 'Use EnvLens.', "$dir/backups");
+
+    expect(glob("$dir/backups/AGENTS.md.*"))->toHaveCount(1)
+        ->and(is_file("$dir/backups/AGENTS.md.20260101000000"))->toBeFalse();
+});

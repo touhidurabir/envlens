@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Touhidurabir\EnvLens\Support;
 
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Support\Str;
 use Touhidurabir\EnvLens\Env\EnvFile;
 use Touhidurabir\EnvLens\Exceptions\EnvFileNotFound;
 use Touhidurabir\EnvLens\Exceptions\ProductionGuardException;
@@ -30,7 +31,7 @@ final class ProductionGuard
         }
 
         // --env changes what environment() says, and --path moves $basePath; neither moves the running app.
-        return in_array($this->app->make('config')->get('app.env'), $this->environments, true)
+        return $this->isListed($this->app->make('config')->get('app.env'))
             || $this->fileSaysProduction($this->app->basePath())
             || $this->fileSaysProduction($basePath);
     }
@@ -45,7 +46,13 @@ final class ProductionGuard
             return false;
         }
 
-        return $env !== null && in_array($env, $this->environments, true);
+        return $this->isListed($env);
+    }
+
+    /** With patterns such as `prod*`, as environment() takes them. */
+    private function isListed(mixed $environment): bool
+    {
+        return is_string($environment) && Str::is($this->environments, $environment);
     }
 
     public function ensureAllowed(string $basePath, string $what): void

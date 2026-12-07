@@ -32,9 +32,7 @@ abstract class EnvLensCommand extends Command
             $path = $this->input->hasOption('path') ? $this->option('path') : null;
 
             if (is_string($path) && $path !== '' && ! is_dir($path)) {
-                $this->error("Path not found: {$path}");
-
-                return 2;
+                return $this->failure('missing-path', "Path not found: {$path}", 2);
             }
 
             // With no terminal (a git hook, a pipeline, a web request) nobody can answer a question.
@@ -273,6 +271,12 @@ abstract class EnvLensCommand extends Command
     protected function writeEnv(string $path, EnvFile $file): ?string
     {
         return $this->lens()->writer()->write($path, $file, $this->backupDir(), ! (bool) $this->option('no-backup'));
+    }
+
+    /** Whether changing an existing env file in this run leaves a backup. */
+    protected function makesBackup(): bool
+    {
+        return ! (bool) $this->option('no-backup') && (bool) config('envlens.write.backup', true);
     }
 
     /**
