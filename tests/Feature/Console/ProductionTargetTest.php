@@ -247,3 +247,36 @@ it('still syncs the local app\'s own linked env file', function () {
     expect($exit)->toBe(0)->and(is_link($path.'/.env'))->toBeTrue()
         ->and(file_get_contents($shared.'/dev-app.env'))->toContain('NEW_KEY=');
 })->skipOnWindows();
+
+it('refuses a write next to an env file it may not read', function (string $command, array $arguments) {
+    $production = liveProductionProject();
+    file_put_contents($production.'/.env.staging', "A=1\n");
+    chmod($production.'/.env', 0000);
+
+    if (is_readable($production.'/.env')) {
+        $this->markTestSkipped('This user can read every file.');
+    }
+
+    Artisan::call($command, $arguments + ['--path' => $production, '--json' => true]);
+    $error = json_decode(Artisan::output(), true)['error'] ?? [];
+    chmod($production.'/.env', 0600);
+
+    expect($error['code'] ?? null)->toBeIn(['production', 'force-required'])
+        ->and(file_get_contents($production.'/.env.staging'))->toBe("A=1\n");
+})->with([
+    'env:set' => ['env:set', ['key' => 'A', 'value' => '2', '--file' => '.env.staging', '--force' => true]],
+    'env:sync' => ['env:sync', ['source' => '.env.example', 'target' => '.env.staging']],
+]);
+
+it('says when an env file exists but cannot be read', function () {
+    $path = localProject();
+    chmod($path.'/.env', 0000);
+
+    if (is_readable($path.'/.env')) {
+        $this->markTestSkipped('This user can read every file.');
+    }
+
+    $exit = Artisan::call('env:keys', ['--path' => $path, '--json' => true]);
+
+    expect($exit)->toBe(2)->and(json_decode(Artisan::output(), true)['error']['message'])->toStartWith('File cannot be read: ');
+});

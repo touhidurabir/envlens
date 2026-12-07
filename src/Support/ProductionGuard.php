@@ -26,7 +26,11 @@ final class ProductionGuard
     public function isProduction(string $basePath): bool
     {
         // environment() with no arguments returns the name, which is always truthy.
-        if ($this->environments !== [] && $this->app->environment(...$this->environments)) {
+        if ($this->environments === []) {
+            return false;
+        }
+
+        if ($this->app->environment(...$this->environments)) {
             return true;
         }
 
@@ -43,7 +47,8 @@ final class ProductionGuard
         try {
             $env = EnvFile::fromPath($source)->get('APP_ENV');
         } catch (EnvFileNotFound) {
-            return false;
+            // A file that is there but can't be read is often a production one, owned by another user.
+            return @is_file($source);
         }
 
         return $this->isListed($env);

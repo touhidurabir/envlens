@@ -12,4 +12,9 @@ final class EnvFileNotFound extends RuntimeException
     {
         return new self("File not found: {$path}");
     }
+
+    public static function unreadable(string $path): self
+    {
+        return new self("File cannot be read: {$path}");
+    }
 }

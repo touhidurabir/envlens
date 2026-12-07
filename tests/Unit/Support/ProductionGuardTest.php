@@ -81,7 +81,7 @@ it('matches patterns the same way everywhere', function (callable $arrange): voi
     'env file' => [fn ($app): string => "APP_ENV=prod-eu\n"],
 ]);
 
-it('does not crash on an env file it may not read', function (): void {
+it('counts an env file it may not read as production', function (): void {
     $project = tempProject("APP_ENV=production\n");
     chmod($project.'/.env', 0000);
 
@@ -89,5 +89,6 @@ it('does not crash on an env file it may not read', function (): void {
         $this->markTestSkipped('This user can read every file.');
     }
 
-    expect((new ProductionGuard($this->app, ['production']))->isProduction($project))->toBeFalse();
+    expect((new ProductionGuard($this->app, ['production']))->isProduction($project))->toBeTrue()
+        ->and((new ProductionGuard($this->app, []))->isProduction($project))->toBeFalse();
 });
