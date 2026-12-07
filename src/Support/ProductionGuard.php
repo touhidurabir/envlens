@@ -42,16 +42,22 @@ final class ProductionGuard
 
     private function fileSaysProduction(string $basePath): bool
     {
-        $source = UsageScanner::isAbsolute($this->sourceFile) ? $this->sourceFile : rtrim($basePath, '/\\').'/'.$this->sourceFile;
+        return $this->isProductionFile(UsageScanner::isAbsolute($this->sourceFile) ? $this->sourceFile : rtrim($basePath, '/\\').'/'.$this->sourceFile);
+    }
 
-        try {
-            $env = EnvFile::fromPath($source)->get('APP_ENV');
-        } catch (EnvFileNotFound) {
-            // A file that is there but can't be read is often a production one, owned by another user.
-            return @is_file($source);
+    /** Whether APP_ENV in this env file is a production environment. */
+    public function isProductionFile(string $file): bool
+    {
+        if ($this->environments === []) {
+            return false;
         }
 
-        return $this->isListed($env);
+        try {
+            return $this->isListed(EnvFile::fromPath($file)->get('APP_ENV'));
+        } catch (EnvFileNotFound) {
+            // A file that is there but can't be read is often a production one, owned by another user.
+            return @is_file($file);
+        }
     }
 
     /** With patterns such as `prod*`, as environment() takes them. */

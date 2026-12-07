@@ -312,3 +312,38 @@ it('treats a trailing slash as the same file', function () {
     expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
         ->and(file_get_contents($production.'/.env'))->toBe(PRODUCTION_ENV);
 });
+
+it('knows a production env file outside every app by its own APP_ENV', function (string $command, callable $arguments, string $code) {
+    $secrets = fixtureProject('basic');
+    unlink($secrets.'/.env');
+    file_put_contents($secrets.'/prod-app.env', PRODUCTION_ENV);
+    $path = localProject();
+    touch($path.'/artisan');
+
+    $exit = Artisan::call($command, $arguments($secrets.'/prod-app.env') + ['--path' => $path, '--force' => true, '--json' => true]);
+
+    expect($exit)->toBe(1)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe($code)
+        ->and(file_get_contents($secrets.'/prod-app.env'))->toBe(PRODUCTION_ENV);
+})->with('write commands');
+
+it('needs a person for env:set on a production env file outside every app', function () {
+    $secrets = fixtureProject('basic');
+    unlink($secrets.'/.env');
+    file_put_contents($secrets.'/prod-app.env', PRODUCTION_ENV);
+
+    Artisan::call('env:set', ['key' => 'OLD_UNUSED', 'value' => '2', '--file' => 'prod-app.env', '--path' => $secrets, '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($secrets.'/prod-app.env'))->toBe(PRODUCTION_ENV);
+});
+
+it('still writes a .env.production template inside a local app', function () {
+    $path = localProject();
+    touch($path.'/artisan');
+    file_put_contents($path.'/.env.production', "APP_ENV=production\n");
+
+    $exit = Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--file' => '.env.production', '--path' => $path, '--json' => true]);
+
+    expect($exit)->toBe(0)->and(file_get_contents($path.'/.env.production'))->toContain('APP_NAME=y');
+});

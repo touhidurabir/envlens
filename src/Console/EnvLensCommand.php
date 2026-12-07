@@ -156,7 +156,7 @@ abstract class EnvLensCommand extends Command
             }
         }
 
-        return false;
+        return $this->isLooseProductionFile($path);
     }
 
     /** True when $path is the env file (envlens.files.source) of the project in $project. */
@@ -174,7 +174,26 @@ abstract class EnvLensCommand extends Command
             }
         }
 
-        return false;
+        return $this->isLooseProductionFile($path);
+    }
+
+    /**
+     * A file whose own APP_ENV is production and that is not in the app at --path: an app's .env may be a link to it,
+     * which can't be seen from here. In a local app such a file is a template (.env.production) or docker/.env.
+     */
+    private function isLooseProductionFile(string $path): bool
+    {
+        $file = self::canonical($path);
+
+        return ! $this->isInApp(dirname($file)) && $this->lens()->guard()->isProductionFile($file);
+    }
+
+    /** True when --path is an app and $folder is in it. */
+    private function isInApp(string $folder): bool
+    {
+        $base = rtrim(str_replace('\\', '/', $this->basePath()), '/').'/';
+
+        return str_starts_with(str_replace('\\', '/', $folder).'/', $base) && self::isApp($this->basePath());
     }
 
     /**
@@ -185,13 +204,11 @@ abstract class EnvLensCommand extends Command
      */
     private function projectsOf(string $path): array
     {
-        $base = $this->basePath();
-        $inside = rtrim(str_replace('\\', '/', $base), '/').'/';
-        $projects = [$base, base_path()];
+        $projects = [$this->basePath(), base_path()];
 
         foreach (self::foldersOf($path) as $folder) {
             // A nested docker/.env is not an app's own; a folder that only holds several apps says nothing about them.
-            if (! str_starts_with($folder.'/', $inside) || ! self::isApp($base)) {
+            if (! $this->isInApp($folder)) {
                 $projects[] = $folder;
             }
 
