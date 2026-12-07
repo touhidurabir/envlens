@@ -56,6 +56,9 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 - New `--ci` errors: `env-tracked`, `env-not-ignored`, `secret-in-frontend`, and `example-secret` in tracked env files.
   None of them can be accepted by the baseline.
 
+### Fixed
+- The production guard can no longer be avoided with `--env`, `--path` or a target path in another project.
+
 ## [1.1.0] - 2026-11-08
 
 ### Added

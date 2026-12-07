@@ -38,13 +38,13 @@ final class GenerateCommand extends EnvLensCommand
         $noDefaults = (bool) $this->option('no-defaults');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
+        $targetName = $this->stringArgument('target', $this->exampleName());
+        $production = $this->writesToProduction($this->resolve($targetName));
 
         if ($production && $withValues) {
             return $this->refuseWith('env:generate', 'production', 'Refusing to copy values in production.');
         }
 
-        $targetName = $this->stringArgument('target', $this->exampleName());
         $sourceName = $this->stringOption('source', $this->sourceName());
 
         $source = $this->envFile($sourceName);

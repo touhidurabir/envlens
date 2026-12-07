@@ -37,10 +37,9 @@ final class SyncCommand extends EnvLensCommand
         $withValues = (bool) $this->option('with-values');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
-
         $sourceName = $this->stringArgument('source', $this->sourceName());
         $targetName = $this->stringArgument('target', $this->exampleName());
+        $production = $this->writesToProduction($this->resolve($targetName));
 
         $source = $this->envFile($sourceName);
         $target = $this->envFile($targetName, false);

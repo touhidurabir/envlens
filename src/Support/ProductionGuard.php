@@ -21,6 +21,7 @@ final class ProductionGuard
         private readonly string $sourceFile = '.env',
     ) {}
 
+    /** By the running app's environment, or APP_ENV in the env file of the running app or of $basePath. */
     public function isProduction(string $basePath): bool
     {
         // environment() with no arguments returns the name, which is always truthy.
@@ -28,6 +29,14 @@ final class ProductionGuard
             return true;
         }
 
+        // --env changes what environment() says, and --path moves $basePath; neither moves the running app.
+        return in_array($this->app->make('config')->get('app.env'), $this->environments, true)
+            || $this->fileSaysProduction($this->app->basePath())
+            || $this->fileSaysProduction($basePath);
+    }
+
+    private function fileSaysProduction(string $basePath): bool
+    {
         $source = UsageScanner::isAbsolute($this->sourceFile) ? $this->sourceFile : rtrim($basePath, '/\\').'/'.$this->sourceFile;
 
         try {

@@ -36,9 +36,8 @@ final class CleanupCommand extends EnvLensCommand
         $unused = (bool) $this->option('unused');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
-
         $targetName = $this->stringOption('file', $this->stringArgument('target', $this->exampleName()));
+        $production = $this->writesToProduction($this->resolve($targetName));
         $target = $this->envFile($targetName);
         $targetPath = (string) $target->path();
         $live = $this->isLiveEnv($targetPath);

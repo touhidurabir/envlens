@@ -58,9 +58,7 @@ final class SetCommand extends EnvLensCommand
 
         $path = $this->resolve($fileName);
         $dryRun = (bool) $this->option('dry-run');
-        // The running app counts too: --path can't move the check to a project that isn't production.
-        $guard = $this->lens()->guard();
-        $production = ! $dryRun && ($guard->isProduction($this->basePath()) || $guard->isProduction(base_path()));
+        $production = ! $dryRun && $this->lens()->guard()->isProduction($this->basePath());
 
         // Before anything prompts: nobody types a secret only to be refused.
         if ($production && ! $this->input->isInteractive()) {
@@ -85,7 +83,7 @@ final class SetCommand extends EnvLensCommand
         $dir = realpath(dirname($path));
         // Through symlinks and `..`: env:set only edits files inside the project. The app's own env file may be a
         // link (shared-file deploys); it is judged by where the link sits, every other file by where it leads.
-        $location = $this->isLiveEnv($path) && $dir !== false ? $dir.DIRECTORY_SEPARATOR.basename($path) : realpath($path);
+        $location = $this->isSourceOf($this->basePath(), $path) && $dir !== false ? $dir.DIRECTORY_SEPARATOR.basename($path) : realpath($path);
 
         if ($location === false || $base === false || ! str_starts_with($location, rtrim($base, '/\\').DIRECTORY_SEPARATOR)) {
             return $this->refuse('outside-project', "{$fileName} is outside the project; env:set only writes env files inside it.", 2);

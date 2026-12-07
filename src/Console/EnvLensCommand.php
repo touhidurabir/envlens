@@ -129,10 +129,48 @@ abstract class EnvLensCommand extends Command
         return $file->path() !== null && is_file($file->path()) ? $file : null;
     }
 
-    /** True when $path is the app's own env file (envlens.files.source), which production never writes. */
+    /** True when $path is an app's own env file (envlens.files.source), which production never writes. */
     protected function isLiveEnv(string $path): bool
     {
-        return strcasecmp(self::canonical($path), self::canonical((string) $this->envFile($this->sourceName(), false)->path())) === 0;
+        foreach ($this->projectsOf($path) as $project) {
+            if ($this->isSourceOf($project, $path)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** True when $path is the env file (envlens.files.source) of the project in $project. */
+    protected function isSourceOf(string $project, string $path): bool
+    {
+        return strcasecmp(self::canonical($path), self::canonical($this->resolve($this->sourceName(), $project))) === 0;
+    }
+
+    /** Whether writing $path is a production write: here, in the running app, or in the project it belongs to. */
+    protected function writesToProduction(string $path): bool
+    {
+        foreach ($this->projectsOf($path) as $project) {
+            if ($this->lens()->guard()->isProduction($project)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The projects that decide how $path is treated: --path, the running app, and the file's own folder when it
+     * is outside --path (an absolute path, `..` or a link).
+     *
+     * @return list<string>
+     */
+    private function projectsOf(string $path): array
+    {
+        $file = str_replace('\\', '/', self::canonical($path));
+        $base = rtrim(str_replace('\\', '/', $this->basePath()), '/').'/';
+
+        return [$this->basePath(), base_path(), ...(str_starts_with($file, $base) ? [] : [dirname($file)])];
     }
 
     /**
@@ -285,10 +323,10 @@ abstract class EnvLensCommand extends Command
         return is_string($value) && $value !== '' ? $value : $default;
     }
 
-    protected function resolve(string $relative): string
+    protected function resolve(string $relative, ?string $base = null): string
     {
         $isAbsolute = str_starts_with($relative, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $relative) === 1;
 
-        return $isAbsolute ? $relative : $this->basePath().'/'.$relative;
+        return $isAbsolute ? $relative : ($base ?? $this->basePath()).'/'.$relative;
     }
 }

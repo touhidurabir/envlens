@@ -971,8 +971,9 @@ optional.
   the same for every past version. `env:validate` prints only the failed rule's name for a sensitive key.
 - **Git is only read.** EnvLens runs `git ls-files`, `check-ignore`, `cat-file`, `log` and `rev-parse` as argument lists,
   with no shell, and never changes the repository. Values from history are compared in memory and never printed.
-- **Production guard.** It trips if the running app's environment **or** the target project's `.env` `APP_ENV` is
-  listed in `production_environments`. In production `--reveal` and `--with-values` are refused, and write commands
+- **Production guard.** It trips if the running app's environment **or** `APP_ENV` in the `.env` of the running app, of
+  `--path` or of the project a target outside `--path` belongs to is listed in `production_environments`, so `--env`,
+  `--path` and absolute paths don't get around it. In production `--reveal` and `--with-values` are refused, and write commands
   (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's
   own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
   `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
