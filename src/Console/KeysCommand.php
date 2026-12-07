@@ -48,14 +48,16 @@ final class KeysCommand extends EnvLensCommand
 
         $reveal = (bool) $this->option('reveal');
 
-        if ($reveal && $this->refuseInProduction('reveal values')) {
+        $fileName = $this->stringOption('file', $this->sourceName());
+
+        if ($reveal && $this->refuseInProduction('reveal values', $fileName)) {
             return 1;
         }
 
         $withMissing = (bool) $this->option('missing') || $only === 'missing';
         $withVendor = (bool) $this->option('vendor') || $only === 'vendor';
 
-        $file = $this->envFile($this->stringOption('file', $this->sourceName()));
+        $file = $this->envFile($fileName);
         $report = $this->lens()->analyzer()->keys($file, $this->index(), $reveal, $this->exampleFile());
 
         $rows = array_values(array_filter(

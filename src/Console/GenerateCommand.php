@@ -50,13 +50,17 @@ final class GenerateCommand extends EnvLensCommand
             return $this->refuseFileName($targetName);
         }
 
-        $production = $this->writesToProduction($this->resolve($targetName));
+        $production = $this->touchesProduction($this->resolve($targetName));
 
         if ($production && $withValues) {
             return $this->refuseWith('env:generate', 'production', 'Refusing to copy values in production.');
         }
 
         $sourceName = $this->stringOption('source', $this->sourceName());
+
+        if ($withValues && $this->touchesProduction($this->resolve($sourceName))) {
+            return $this->refuseWith('env:generate', 'production', 'Refusing to copy values out of a production env file.');
+        }
 
         $source = $this->envFile($sourceName);
         $target = $this->envFile($targetName, false);

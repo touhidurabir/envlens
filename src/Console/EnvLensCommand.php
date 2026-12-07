@@ -165,8 +165,8 @@ abstract class EnvLensCommand extends Command
         return strcasecmp(self::canonical($path), self::canonical($this->resolve($this->sourceName(), $project))) === 0;
     }
 
-    /** Whether writing $path is a production write: here, in the running app, or in the project it belongs to. */
-    protected function writesToProduction(string $path): bool
+    /** Whether $path is a production file: here, in the running app, in the project it belongs to, or by itself. */
+    protected function touchesProduction(string $path): bool
     {
         foreach ($this->projectsOf($path) as $project) {
             if ($this->lens()->guard()->isProduction($project)) {
@@ -401,16 +401,16 @@ abstract class EnvLensCommand extends Command
     }
 
     /**
-     * Prints the error and returns true when the operation must be refused.
+     * Prints the error and returns true when the operation must be refused: one of the env files is a production one.
      */
-    protected function refuseInProduction(string $what): bool
+    protected function refuseInProduction(string $what, string ...$files): bool
     {
-        try {
-            $this->lens()->guard()->ensureAllowed($this->basePath(), $what);
-        } catch (ProductionGuardException $e) {
-            $this->error($e->getMessage());
+        foreach ($files as $file) {
+            if ($this->touchesProduction($this->resolve($file))) {
+                $this->error(ProductionGuardException::refusing($what)->getMessage());
 
-            return true;
+                return true;
+            }
         }
 
         return false;

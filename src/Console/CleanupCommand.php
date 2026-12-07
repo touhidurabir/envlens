@@ -48,7 +48,7 @@ final class CleanupCommand extends EnvLensCommand
             return $this->refuseFileName($targetName);
         }
 
-        $production = $this->writesToProduction($this->resolve($targetName));
+        $production = $this->touchesProduction($this->resolve($targetName));
         $target = $this->envFile($targetName);
         $targetPath = (string) $target->path();
         $live = $this->isLiveEnv($targetPath);

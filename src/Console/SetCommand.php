@@ -78,7 +78,7 @@ final class SetCommand extends EnvLensCommand
             return $this->refuse('outside-project', "{$fileName} is outside the project; env:set only writes env files inside it.", 2);
         }
 
-        $production = ! $dryRun && $this->writesToProduction($path);
+        $production = ! $dryRun && $this->touchesProduction($path);
 
         // Before anything prompts: nobody types a secret only to be refused.
         if ($production && ! $this->input->isInteractive()) {

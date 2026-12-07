@@ -347,3 +347,64 @@ it('still writes a .env.production template inside a local app', function () {
 
     expect($exit)->toBe(0)->and(file_get_contents($path.'/.env.production'))->toContain('APP_NAME=y');
 });
+
+it('refuses --reveal for a production env file, however it is named', function (string $command, callable $arguments) {
+    $www = sharedServer();
+    file_put_contents($www.'/prod/.env', "APP_ENV=production\nDB_HOST=10.0.0.5\n");
+
+    $exit = Artisan::call($command, $arguments($www) + ['--reveal' => true]);
+
+    expect($exit)->toBe(1)->and(Artisan::output())->toContain('Refusing to reveal values in production')->not->toContain('10.0.0.5');
+})->with([
+    'env:keys, --path above' => ['env:keys', fn (string $www): array => ['--file' => 'prod/.env', '--path' => $www]],
+    'env:keys, absolute' => ['env:keys', fn (string $www): array => ['--file' => $www.'/prod/.env', '--path' => $www.'/dev']],
+    'env:compare, source' => ['env:compare', fn (string $www): array => ['source' => $www.'/prod/.env', 'target' => '.env', '--all' => true, '--path' => $www.'/dev']],
+    'env:compare, target' => ['env:compare', fn (string $www): array => ['source' => '.env', 'target' => $www.'/prod/.env', '--all' => true, '--path' => $www.'/dev']],
+    'env:explain, --path below' => ['env:explain', function (string $www): array {
+        mkdir($www.'/prod/docker');
+        copy($www.'/prod/.env', $www.'/prod/docker/.env');
+
+        return ['key' => 'DB_HOST', '--path' => $www.'/prod/docker'];
+    }],
+]);
+
+it('still reveals values of a local app', function () {
+    $www = sharedServer();
+
+    expect(Artisan::call('env:keys', ['--file' => 'dev/.env', '--path' => $www, '--reveal' => true]))->toBe(0);
+});
+
+it('refuses to copy values out of a production env file', function (string $command, callable $arguments) {
+    $www = sharedServer();
+    file_put_contents($www.'/prod/.env', "APP_ENV=production\nDB_HOST=10.0.0.5\n");
+
+    $exit = Artisan::call($command, $arguments($www.'/prod/.env') + ['--with-values' => true, '--path' => $www.'/dev', '--json' => true]);
+
+    expect($exit)->toBe(1)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(is_file($www.'/dev/.env.fresh'))->toBeFalse();
+})->with([
+    'env:sync' => ['env:sync', fn (string $source): array => ['source' => $source, 'target' => '.env.fresh']],
+    'env:generate' => ['env:generate', fn (string $source): array => ['target' => '.env.fresh', '--source' => $source]],
+]);
+
+it('offers no values to copy from a production env file', function () {
+    $www = sharedServer();
+    file_put_contents($www.'/prod/.env', "APP_ENV=production\nREPORTS_REGION=eu-secret-region\n");
+
+    $this->artisan('env:sync', ['source' => $www.'/prod/.env', 'target' => '.env.fresh', '--path' => $www.'/dev'])
+        ->expectsConfirmation('Write 2 keys to .env.fresh?', 'yes')
+        ->assertExitCode(0);
+
+    expect(file_get_contents($www.'/dev/.env.fresh'))->toContain('REPORTS_REGION=')->not->toContain('eu-secret-region');
+});
+
+it('refuses env:explain --reveal when one of the files it shows is a link to production', function () {
+    $www = sharedServer();
+    file_put_contents($www.'/prod/.env', "APP_ENV=production\nDB_HOST=10.0.0.5\n");
+    symlink($www.'/prod/.env', $www.'/dev/.env.linked');
+
+    $exit = Artisan::call('env:explain', ['key' => 'DB_HOST', '--path' => $www.'/dev', '--reveal' => true]);
+
+    expect($exit)->toBe(1)->and(Artisan::output())->not->toContain('10.0.0.5');
+})->skipOnWindows();

@@ -30,13 +30,13 @@ final class ExplainCommand extends EnvLensCommand
     protected function perform(): int
     {
         $reveal = (bool) $this->option('reveal');
+        $files = $this->files();
 
-        if ($reveal && $this->refuseInProduction('reveal values')) {
+        if ($reveal && $this->refuseInProduction('reveal values', ...array_keys($files))) {
             return 1;
         }
 
         $index = $this->index();
-        $files = $this->files();
 
         $key = $this->argument('key');
         $key = is_string($key) && $key !== '' ? $key : null;

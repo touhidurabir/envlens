@@ -50,7 +50,14 @@ final class SyncCommand extends EnvLensCommand
             return $this->refuseFileName($targetName);
         }
 
-        $production = $this->writesToProduction($this->resolve($targetName));
+        $production = $this->touchesProduction($this->resolve($targetName));
+
+        // Values never leave a production file either; only its key names do.
+        $fromProduction = $this->touchesProduction($this->resolve($sourceName));
+
+        if ($withValues && $fromProduction && ! $production) {
+            return $this->refuseWith('env:sync', 'production', 'Refusing to copy values out of a production env file.');
+        }
 
         $source = $this->envFile($sourceName);
         $target = $this->envFile($targetName, false);
@@ -94,7 +101,7 @@ final class SyncCommand extends EnvLensCommand
         $interactive = $this->input->isInteractive();
         $copy = [];
 
-        if (! $production) {
+        if (! $production && ! $fromProduction) {
             if ($interactive && ! $dryRun) {
                 if ($safe !== []) {
                     $options = [];
