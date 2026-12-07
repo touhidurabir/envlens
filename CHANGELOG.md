@@ -13,6 +13,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
   `--stdin`, never passed as an argument; unknown keys need `--new`; production writes need `--force` and a person at
   a terminal.
 - `--json` on `env:sync`, `env:generate` and `env:cleanup`.
+- `--no-backup` on `env:set`, `env:sync`, `env:generate` and `env:cleanup`: write without a backup for one run, after a
+  person at a terminal confirms it.
 - An agent skill and a Laravel Boost guideline (`resources/boost/`).
 - `env:skill`: installs the skill for the coding agents a project uses, without Boost, and offers deny rules for env
   files where the agent supports them.

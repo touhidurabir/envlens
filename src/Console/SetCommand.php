@@ -31,6 +31,7 @@ final class SetCommand extends EnvLensCommand
         {--stdin : Read the value from standard input}
         {--sensitive : Treat the key as a secret for this run}
         {--dry-run : Show the change without writing}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
         {--json : Output JSON, never prompt}
         {--force : Required for any write in production}
         {--path= : Project base path}';
@@ -69,6 +70,10 @@ final class SetCommand extends EnvLensCommand
 
         if ($production && ! (bool) $this->option('force')) {
             return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
+        }
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
         }
 
         if (! $this->isEnvFileName($path)) {
@@ -164,6 +169,10 @@ final class SetCommand extends EnvLensCommand
             return $this->refuse('cancelled', 'Nothing changed.');
         }
 
+        if (! $dryRun && ! $this->confirmsNoBackup($fileName)) {
+            return $this->refuse('cancelled', 'Nothing changed.');
+        }
+
         $missing = $added ? array_map(fn (string $p): string => $this->relativePath($p), $setter->otherFiles($this->basePath(), $path, $key)) : [];
 
         if (is_file($this->basePath().'/bootstrap/cache/config.php')) {
@@ -173,7 +182,7 @@ final class SetCommand extends EnvLensCommand
         $backup = null;
 
         if (! $dryRun) {
-            $backup = $writer->write($path, $after, $this->backupDir());
+            $backup = $this->writeEnv($path, $after);
         }
 
         // Reported before the other files are offered, so a failure there can't hide what was written here.
@@ -327,8 +336,12 @@ final class SetCommand extends EnvLensCommand
             return $this->refuse('cancelled', "{$key} was not added to the other files.");
         }
 
+        if (! $this->confirmsNoBackup(implode(', ', array_keys($planned)))) {
+            return $this->refuse('cancelled', "{$key} was not added to the other files.");
+        }
+
         foreach ($planned as $name => [$path, $after]) {
-            $backup = $writer->write($path, $after, $this->backupDir());
+            $backup = $this->writeEnv($path, $after);
 
             if ($backup !== null) {
                 $this->line("  Backup of {$name}: ".$this->relativePath($backup));

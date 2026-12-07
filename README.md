@@ -409,11 +409,12 @@ For a key that nothing reads and no env file defines, it says so, suggests simil
 ### `env:set`
 
 ```bash
-php artisan env:set KEY [value] [--file=] [--new] [--stdin] [--sensitive] [--dry-run] [--json] [--force] [--path=]
+php artisan env:set KEY [value] [--file=] [--new] [--stdin] [--sensitive] [--dry-run] [--no-backup] [--json] [--force] [--path=]
 ```
 
 Sets one key in `.env` (or `--file`). An existing key is changed in place, keeping its `export` prefix and inline
-comment; a new key lands next to keys with the same prefix. Every write makes a backup.
+comment; a new key lands next to keys with the same prefix. Every write makes a backup
+(unless you turn it off, see [Safety model](#safety-model)).
 
 ```bash
 php artisan env:set APP_URL https://app.test       # a normal value
@@ -443,7 +444,7 @@ any prompt; `--dry-run` still works.
 ### `env:generate`
 
 ```bash
-php artisan env:generate [target] [--source=] [--with-values] [--no-defaults] [--dry-run] [--force] [--json] [--path=]
+php artisan env:generate [target] [--source=] [--with-values] [--no-defaults] [--dry-run] [--force] [--no-backup] [--json] [--path=]
 ```
 
 Creates `target` (default `files.example`) from the structure of `source` (default `files.source`) with values
@@ -501,7 +502,7 @@ DB_PASSWORD=
 ### `env:sync`
 
 ```bash
-php artisan env:sync [source] [target] [--with-values] [--no-defaults] [--dry-run] [--force] [--json] [--path=]
+php artisan env:sync [source] [target] [--with-values] [--no-defaults] [--dry-run] [--force] [--no-backup] [--json] [--path=]
 ```
 
 Adds keys that are in the source (default `files.source`) but missing from the target (default `files.example`).
@@ -545,7 +546,7 @@ backup path relative to the project, and a reminder to review the file (`git dif
 ### `env:cleanup`
 
 ```bash
-php artisan env:cleanup [source] [target] [--unused] [--file=] [--vendor] [--dry-run] [--force] [--json] [--path=]
+php artisan env:cleanup [source] [target] [--unused] [--file=] [--vendor] [--dry-run] [--force] [--no-backup] [--json] [--path=]
 ```
 
 Default (mirror) mode removes from `target` the keys that are absent from `source`. With `--unused` it removes keys
@@ -996,8 +997,10 @@ optional.
 - **Lossless writes.** Files are parsed into lines and untouched lines are re-emitted byte for byte (comments,
   quoting, `export` prefixes, multi-line values, CRLF). File mode and symlinks are preserved.
 - **Backups.** Before modifying a file EnvLens copies it to `storage/envlens/backups/<file>.YmdHis` (a `-N`
-  suffix is added if that name is taken), keeping the file's mode. Change the directory with `write.backup_path`, or turn
-  backups off with `write.backup`.
+  suffix is added if that name is taken), keeping the file's mode. Change the directory with `write.backup_path`.
+  - **Optional.** `--no-backup` on `env:set`, `env:sync`, `env:generate` and `env:cleanup` skips it for one run. It needs a
+    person at a terminal, who is asked first (default No), even with `--force`; agents, scripts and `--json` are refused.
+    `write.backup` set to `false` turns backups off for every run.
   - **Private.** The directory is created `0700`, and set back to `0700` on later writes unless it also holds other files.
     Its own `.gitignore` keeps backups out of git. It must not be a symlink itself; its parents may be.
   - **Not on the web.** Nothing is written when the directory is in `public/`, or a link directly in `public/` or in

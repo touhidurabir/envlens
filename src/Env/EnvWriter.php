@@ -47,7 +47,7 @@ final class EnvWriter
     }
 
     /**
-     * Returns the backup path, or null when no backup was made.
+     * Returns the backup path, or null when no backup was made ($makeBackup false, the `backup` option off, a new file).
      *
      * Paths are joined with `/`, which PHP accepts on every OS, so returned paths read the same everywhere.
      * Backups go to $backupDir, or else to the `backup_path` option (default
@@ -57,7 +57,7 @@ final class EnvWriter
      *
      * @throws RuntimeException when any step of the write fails; the original file is left untouched.
      */
-    public function write(string $path, EnvFile $file, ?string $backupDir = null): ?string
+    public function write(string $path, EnvFile $file, ?string $backupDir = null, bool $makeBackup = true): ?string
     {
         // Write through a symlinked .env (shared-file deploys) instead of replacing the link.
         $target = is_link($path) ? (realpath($path) ?: $path) : $path;
@@ -76,7 +76,7 @@ final class EnvWriter
         try {
             $this->createRestricted($temp, $mode, $contents, "temporary file for [{$path}]");
 
-            if ($exists && $this->option('backup', true)) {
+            if ($exists && $makeBackup && $this->option('backup', true)) {
                 $existing = @file_get_contents($target);
 
                 if ($existing === false) {

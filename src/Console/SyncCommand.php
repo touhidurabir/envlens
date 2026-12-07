@@ -26,6 +26,7 @@ final class SyncCommand extends EnvLensCommand
         {--no-defaults : Do not fill in literal defaults from config}
         {--dry-run : Show the plan without writing}
         {--force : Write in a production environment}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
         {--json : Output JSON, never prompt}
         {--path= : Project base path}';
 
@@ -34,6 +35,11 @@ final class SyncCommand extends EnvLensCommand
     protected function perform(): int
     {
         $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $withValues = (bool) $this->option('with-values');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
@@ -125,8 +131,13 @@ final class SyncCommand extends EnvLensCommand
             return 1;
         }
 
-        $writer = $this->lens()->writer();
-        $backup = $writer->write($targetPath, $writer->apply($target, $plan), $this->backupDir());
+        if (! $creates && ! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $this->lens()->writer()->apply($target, $plan));
 
         render(<<<HTML
             <div class="mx-2 mt-1">

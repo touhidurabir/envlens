@@ -13,6 +13,7 @@ use Touhidurabir\EnvLens\Env\EnvFile;
 use Touhidurabir\EnvLens\EnvLens;
 use Touhidurabir\EnvLens\Exceptions\EnvFileNotFound;
 use Touhidurabir\EnvLens\Exceptions\ProductionGuardException;
+use Touhidurabir\EnvLens\Exceptions\UnsafeBackupDirectory;
 use Touhidurabir\EnvLens\Scanning\UsageIndex;
 use Touhidurabir\EnvLens\Support\Terminal;
 
@@ -45,6 +46,10 @@ abstract class EnvLensCommand extends Command
             return $this->failure('missing-file', $e->getMessage(), 2);
         } catch (ProductionGuardException $e) {
             return $this->failure('production', $e->getMessage(), 1);
+        } catch (UnsafeBackupDirectory $e) {
+            $hint = $this->input->hasOption('no-backup') ? ' A person at a terminal can also use --no-backup for one run.' : '';
+
+            return $this->failure('write-failed', $e->getMessage().$hint, 1);
         } catch (RuntimeException $e) {
             // Write failures (EnvWriter) leave the original file untouched.
             return $this->failure('write-failed', $e->getMessage(), 1);
@@ -218,6 +223,33 @@ abstract class EnvLensCommand extends Command
     protected function backupDir(): string
     {
         return $this->resolve($this->configString('envlens.write.backup_path', 'storage/envlens/backups'));
+    }
+
+    /** Write an env file, with a backup unless --no-backup was given (see refusesNoBackup(), confirmsNoBackup()). */
+    protected function writeEnv(string $path, EnvFile $file): ?string
+    {
+        return $this->lens()->writer()->write($path, $file, $this->backupDir(), ! (bool) $this->option('no-backup'));
+    }
+
+    /**
+     * True when --no-backup is given but nobody is there to confirm it: for an agent or a script the backup is the
+     * only way back. A dry run writes nothing, so it is allowed.
+     */
+    protected function refusesNoBackup(): bool
+    {
+        return (bool) $this->option('no-backup') && ! (bool) $this->option('dry-run') && ! $this->input->isInteractive();
+    }
+
+    protected function refuseNoBackup(): int
+    {
+        return $this->refuseWith((string) $this->getName(), 'no-backup', 'Refusing to write without a backup: --no-backup needs a person at a terminal to confirm it. Leave it out, or ask the user to run the command themselves.');
+    }
+
+    /** With --no-backup, asks before $names are written, whatever --force says. True when the write may go on. */
+    protected function confirmsNoBackup(string $names): bool
+    {
+        return ! (bool) $this->option('no-backup')
+            || $this->confirm("No backup will be made, and the current contents of {$names} can't be recovered. Continue?", false);
     }
 
     /** Whether to scan every vendor package and report framework usage in full (--vendor). */

@@ -26,6 +26,7 @@ final class GenerateCommand extends EnvLensCommand
         {--no-defaults : Do not fill in literal defaults from config}
         {--dry-run : Show what would be written without writing}
         {--force : Overwrite an existing target without asking}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
         {--json : Output JSON (the keys, not the file text), never prompt}
         {--path= : Project base path}';
 
@@ -34,6 +35,11 @@ final class GenerateCommand extends EnvLensCommand
     protected function perform(): int
     {
         $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $withValues = (bool) $this->option('with-values');
         $noDefaults = (bool) $this->option('no-defaults');
         $dryRun = (bool) $this->option('dry-run');
@@ -104,7 +110,13 @@ final class GenerateCommand extends EnvLensCommand
             }
         }
 
-        $backup = $this->lens()->writer()->write($targetPath, $result->file, $this->backupDir());
+        if ($exists && ! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $result->file);
 
         render(<<<HTML
             <div class="mx-2 mt-1">

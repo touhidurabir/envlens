@@ -427,3 +427,17 @@ it('keeps 10 backups of a file unless keep_backups says otherwise', function (ar
     expect(glob("$dir/backups/.env.*"))->toHaveCount($left)
         ->and(file_get_contents((string) $backup))->toBe("OLD=1\n");
 })->with(['default' => [[], 10], 'three' => [['keep_backups' => 3], 3], 'all' => [['keep_backups' => 0], 13], 'null' => [['keep_backups' => null], 13]]);
+
+it('makes no backup and leaves the old ones when told not to for one write', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/backups");
+    touch("$dir/backups/.env.20260101000000");
+    touch("$dir/backups/.env.20260102000000");
+
+    $backup = writer(['keep_backups' => 1])->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups", false);
+
+    expect($backup)->toBeNull()
+        ->and(file_get_contents("$dir/.env"))->toBe("NEW=2\n")
+        ->and(glob("$dir/backups/.env.*"))->toHaveCount(2);
+});

@@ -64,6 +64,8 @@ Empty input is refused (`no-value`): the command before the pipe failed, so repo
 - `env:set` refusal codes: `secret-argument` and `no-value` (the user types the value), `unknown-key` (fix the
   name, or add `--new`), `production` and `force-required` (hand the user the command), `rule-failed` (the value
   breaks `env.rules.php`), `duplicate`, `unparseable`, `not-env-file`, `outside-project`, `secret-in-example`, `cancelled`.
+- Writes keep a backup. `--no-backup` is for a person at a terminal (`no-backup` when you try it). If the backup
+  directory is refused (`write-failed`), tell the user what the message says and let them choose the fix.
 - `env:set` lists files still missing a new key in `missing_in`.
 - A `config:clear` warning means config is cached: tell the user to run `php artisan config:clear`.
 

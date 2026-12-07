@@ -25,6 +25,7 @@ final class CleanupCommand extends EnvLensCommand
         {--vendor : Also scan the config of every vendor package and report framework usage in full}
         {--dry-run : Show the keys without removing them}
         {--force : Apply changes (skips the dry-run fallback; required in production)}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
         {--json : Output JSON, never prompt}
         {--path= : Project base path}';
 
@@ -33,6 +34,11 @@ final class CleanupCommand extends EnvLensCommand
     protected function perform(): int
     {
         $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $unused = (bool) $this->option('unused');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
@@ -164,8 +170,13 @@ final class CleanupCommand extends EnvLensCommand
             }
         }
 
-        $writer = $this->lens()->writer();
-        $backup = $writer->write($targetPath, $writer->apply($target, $sync->planRemoval($selected)), $this->backupDir());
+        if (! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $this->lens()->writer()->apply($target, $sync->planRemoval($selected)));
         $count = count($selected);
 
         render(<<<HTML

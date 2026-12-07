@@ -149,3 +149,21 @@ it('refuses env:set in production even when the agent claims the testing environ
 })->with([
     '--env=testing' => [['--env=testing']],
 ]);
+
+it('refuses --no-backup with no terminal, even with --force and a piped yes', function (string ...$arguments) {
+    $path = noTerminalProject();
+    file_put_contents($path.'/.env.example', "ORPHAN_KEY=1\n", FILE_APPEND);
+    $before = [file_get_contents($path.'/.env'), file_get_contents($path.'/.env.example')];
+
+    [$code, $output] = withInput($path, "yes\nyes\nyes\n", ...[...$arguments, '--no-backup', '--env=testing']);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('person at a terminal')
+        ->and([file_get_contents($path.'/.env'), file_get_contents($path.'/.env.example')])->toBe($before);
+})->with([
+    'env:set' => ['env:set', 'APP_NAME', 'y', '--force'],
+    'env:set --stdin' => ['env:set', 'DB_PASSWORD', '--stdin', '--force'],
+    'env:sync' => ['env:sync', '--force'],
+    'env:generate' => ['env:generate', '--force'],
+    'env:cleanup' => ['env:cleanup', '--force'],
+]);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Touhidurabir\EnvLens\Support;
 
 use RuntimeException;
+use Touhidurabir\EnvLens\Exceptions\UnsafeBackupDirectory;
 
 /** A private copy of a file before EnvLens changes it, named `<basename>.<YmdHis>` in the backup directory. */
 final class Backups
@@ -69,13 +70,13 @@ final class Backups
     public static function prepare(string $dir): void
     {
         if (is_link($dir)) {
-            throw new RuntimeException("envlens: the backup directory [{$dir}] is a link; use a real directory (envlens.write.backup_path).");
+            throw UnsafeBackupDirectory::link($dir);
         }
 
         $public = self::publicPathTo($dir);
 
         if ($public !== null) {
-            throw new RuntimeException("envlens: the backup directory [{$dir}] can be reached from the web through [{$public}], so nothing was changed. Link only storage/app/public, or set envlens.write.backup_path to a folder outside it, and move any backups already there.");
+            throw UnsafeBackupDirectory::public($dir, $public);
         }
 
         if (! is_dir($dir) && ! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
