@@ -8,6 +8,7 @@ use Illuminate\Filesystem\Filesystem;
 use RuntimeException;
 use Touhidurabir\EnvLens\Mutation\Change;
 use Touhidurabir\EnvLens\Mutation\Plan;
+use Touhidurabir\EnvLens\Support\Backups;
 
 final class EnvWriter
 {
@@ -51,7 +52,7 @@ final class EnvWriter
      * Paths are joined with `/`, which PHP accepts on every OS, so returned paths read the same everywhere.
      * Backups go to $backupDir, or else to the `backup_path` option (default
      * `storage/envlens/backups`) resolved against the directory of $path. The directory is
-     * created private (0700) with a `.gitignore` that ignores everything in it. A backup is
+     * prepared by Backups::prepare(). A backup is
      * named `<basename>.<YmdHis>`, with `-N` appended when that name is already taken.
      *
      * @throws RuntimeException when any step of the write fails; the original file is left untouched.
@@ -120,7 +121,7 @@ final class EnvWriter
         }
 
         $backupDir = rtrim($backupDir, '/\\');
-        $this->ensureBackupDir($backupDir);
+        Backups::prepare($backupDir);
 
         $base = $backupDir.'/'.basename($path).'.'.now()->format('YmdHis');
         $candidate = $base;
@@ -130,23 +131,6 @@ final class EnvWriter
         }
 
         return $candidate;
-    }
-
-    private function ensureBackupDir(string $dir): void
-    {
-        if (! is_dir($dir)) {
-            if (! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
-                throw new RuntimeException("envlens: could not create backup directory [{$dir}].");
-            }
-
-            @chmod($dir, 0700);
-        }
-
-        $ignore = $dir.'/.gitignore';
-
-        if (! is_file($ignore) && @file_put_contents($ignore, "*\n!.gitignore\n") === false) {
-            throw new RuntimeException("envlens: could not write [{$ignore}].");
-        }
     }
 
     /** Create the file private (0600), fill it, and only then apply the final mode. */

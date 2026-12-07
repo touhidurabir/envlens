@@ -995,7 +995,8 @@ optional.
   quoting, `export` prefixes, multi-line values, CRLF). File mode and symlinks are preserved.
 - **Backups.** Before modifying a file EnvLens copies it to `storage/envlens/backups/<file>.YmdHis` (a `-N`
   suffix is added if that name is taken), keeping the file's mode. The directory (`write.backup_path`) is created
-  `0700` with its own `.gitignore` (`*` and `!.gitignore`), so backups are never committed. Turn backups off with
+  `0700`, and set back to `0700` on later writes unless it also holds other files. It must not be a symlink itself (its
+  parents may be). Its own `.gitignore` (`*` and `!.gitignore`) keeps backups out of git. Turn backups off with
   `write.backup`.
 - **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
 

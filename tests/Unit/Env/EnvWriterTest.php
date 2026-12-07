@@ -363,3 +363,53 @@ it('keeps an inline comment after an empty value', function (string $line, strin
     ['B=  # note'."\n", 'B=x  # note'."\n"],
     ["B=\t# note\n", "B=x\t# note\n"],
 ]);
+
+it('refuses a backup directory that is a link and leaves the file alone', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/public");
+    symlink("$dir/public", "$dir/backups");
+
+    expect(fn () => writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups/"))
+        ->toThrow(RuntimeException::class, 'is a link')
+        ->and(file_get_contents("$dir/.env"))->toBe("OLD=1\n")
+        ->and(scandir("$dir/public"))->toBe(['.', '..']);
+})->skipOnWindows();
+
+it('still backs up when a parent of the backup directory is a link', function (): void {
+    // Envoyer and Deployer link storage/ to a shared folder.
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/shared-storage");
+    symlink("$dir/shared-storage", "$dir/linked-storage");
+
+    $backup = writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/linked-storage/envlens/backups");
+
+    expect(file_get_contents((string) $backup))->toBe("OLD=1\n");
+})->skipOnWindows();
+
+it('locks an existing backup directory to its owner', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups");
+    chmod("$dir/backups", 0755);
+
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=3\n"), "$dir/backups");
+    clearstatcache();
+
+    expect(fileperms("$dir/backups") & 0777)->toBe(0700);
+})->skipOnWindows();
+
+it('keeps the mode of a backup directory that also holds other files', function (): void {
+    // backup_path may point at a folder the app uses; locking it would take the app down.
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/logs");
+    chmod("$dir/logs", 0755);
+    file_put_contents("$dir/logs/laravel.log", '');
+
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/logs");
+    clearstatcache();
+
+    expect(fileperms("$dir/logs") & 0777)->toBe(0755);
+})->skipOnWindows();
