@@ -39,12 +39,19 @@ final class Backups
         $name = basename($path).'.'.now()->format('YmdHis');
         $last = -1;
 
-        // Ignoring case, because .ENV and .env are one file on some filesystems. Broken links count as taken.
-        foreach (preg_grep('/^'.preg_quote($name, '/').'(-\d+)?$/Di', @scandir($dir) ?: []) ?: [] as $taken) {
+        // Ignoring case, because .ENV and .env are one file on some filesystems. Longer numbers are not ours.
+        foreach (preg_grep('/^'.preg_quote($name, '/').'(-\d{1,9})?$/Di', @scandir($dir) ?: []) ?: [] as $taken) {
             $last = max($last, (int) substr($taken, strlen($name) + 1));
         }
 
-        return $dir.'/'.$name.($last < 0 ? '' : '-'.($last + 1));
+        $path = $dir.'/'.$name.($last < 0 ? '' : '-'.++$last);
+
+        // is_link() for a broken link, which a write would follow.
+        while (file_exists($path) || is_link($path)) {
+            $path = $dir.'/'.$name.'-'.++$last;
+        }
+
+        return $path;
     }
 
     public static function limit(): mixed

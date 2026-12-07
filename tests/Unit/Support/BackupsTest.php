@@ -247,3 +247,19 @@ it('removes old backups once a note is written', function (): void {
     expect(glob("$dir/backups/AGENTS.md.*"))->toHaveCount(1)
         ->and(is_file("$dir/backups/AGENTS.md.20260101000000"))->toBeFalse();
 });
+
+it('never gives two backups the same name, whatever is in the directory', function (string $planted): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = backupsNamed(['NOTES.md.20261027000000'.$planted]);
+    $file = dirname($dir).'/NOTES.md';
+    $backups = [];
+
+    foreach (range(1, 4) as $n) {
+        file_put_contents($file, "v{$n}");
+        $backups[] = Backups::copy($file, $dir);
+    }
+
+    expect(array_unique($backups))->toHaveCount(4)
+        ->and(array_map(file_get_contents(...), $backups))->toBe(['v1', 'v2', 'v3', 'v4'])
+        ->and(preg_grep('/\.\d{14}(-\d+)?$/D', $backups))->toHaveCount(4);
+})->with(['-99999999999999999999999', '-9223372036854775807', '-999999999', '-999999998', '']);
