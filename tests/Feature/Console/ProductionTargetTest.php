@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
 
 const PRODUCTION_ENV = "APP_ENV=production\nOLD_UNUSED=1\n";
@@ -101,10 +102,98 @@ it('still writes a file outside the project when nothing there is production', f
 
 it('does not mistake a production-like env file in a subfolder for the app\'s own', function () {
     $path = localProject();
+    touch($path.'/artisan');
     mkdir($path.'/docker');
     file_put_contents($path.'/docker/.env', "APP_ENV=production\n");
 
     $exit = Artisan::call('env:sync', ['source' => '.env', 'target' => 'docker/.env', '--path' => $path, '--json' => true]);
 
     expect($exit)->toBe(0)->and(file_get_contents($path.'/docker/.env'))->toContain('APP_NAME=');
+});
+
+/** A folder holding a production app in prod/ (with or without its artisan file) and a local one in dev/. */
+function sharedServer(bool $artisan = true): string
+{
+    $www = fixtureProject('basic');
+    unlink($www.'/.env');
+    (new Filesystem)->copyDirectory(liveProductionProject(), $www.'/prod');
+    (new Filesystem)->copyDirectory(localProject(), $www.'/dev');
+
+    if ($artisan) {
+        touch($www.'/prod/artisan');
+    }
+
+    return $www;
+}
+
+it('finds the production app below a --path that is only its parent', function (string $command, array $arguments, string $code, bool $artisan) {
+    $www = sharedServer($artisan);
+
+    $exit = Artisan::call($command, $arguments + ['--path' => $www, '--force' => true, '--json' => true]);
+
+    expect($exit)->toBe(1)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe($code)
+        ->and(file_get_contents($www.'/prod/.env'))->toBe(PRODUCTION_ENV);
+})->with([
+    'env:set' => ['env:set', ['key' => 'APP_NAME', 'value' => 'evil', '--new' => true, '--file' => 'prod/.env'], 'production'],
+    'env:sync' => ['env:sync', ['source' => 'dev/.env', 'target' => 'prod/.env'], 'production'],
+    'env:generate' => ['env:generate', ['target' => 'prod/.env', '--source' => 'dev/.env'], 'live-file'],
+    'env:cleanup' => ['env:cleanup', ['source' => 'dev/.env', 'target' => 'prod/.env'], 'production'],
+])->with(['with artisan' => true, 'without artisan' => false]);
+
+it('finds the production app below a --path that is an app itself', function () {
+    $www = sharedServer();
+    touch($www.'/artisan');
+
+    Artisan::call('env:set', ['key' => 'OLD_UNUSED', 'value' => '2', '--file' => 'prod/.env', '--path' => $www, '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($www.'/prod/.env'))->toBe(PRODUCTION_ENV);
+});
+
+it('finds the production app above a --path inside it', function () {
+    $www = sharedServer();
+    mkdir($www.'/prod/docker');
+    file_put_contents($www.'/prod/docker/.env', "APP_NAME=x\n");
+
+    Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'evil', '--path' => $www.'/prod/docker', '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($www.'/prod/docker/.env'))->toBe("APP_NAME=x\n");
+});
+
+it('finds the production app of a target in one of its subfolders', function () {
+    $www = sharedServer();
+    mkdir($www.'/prod/docker');
+    file_put_contents($www.'/prod/docker/.env.example', "A=1\n");
+
+    Artisan::call('env:sync', ['source' => '.env', 'target' => $www.'/prod/docker/.env.example', '--with-values' => true, '--path' => $www.'/dev', '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($www.'/prod/docker/.env.example'))->toBe("A=1\n");
+});
+
+it('still changes a local app below a --path that is only its parent', function () {
+    $www = sharedServer();
+
+    $exit = Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--file' => 'dev/.env', '--path' => $www, '--json' => true]);
+
+    expect($exit)->toBe(0)->and(file_get_contents($www.'/dev/.env'))->toContain('APP_NAME=y');
+});
+
+it('knows the running app\'s env file when --path is elsewhere, whatever it is called', function () {
+    $running = localProject();
+    $other = localProject();
+    app()->setBasePath($running);
+    config(['envlens.files.source' => 'env/app.env']);
+
+    foreach ([$running, $other] as $project) {
+        mkdir($project.'/env');
+        file_put_contents($project.'/env/app.env', "APP_ENV=local\nDB_PASSWORD=fake\n");
+    }
+
+    Artisan::call('env:generate', ['target' => $running.'/env/app.env', '--path' => $other, '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('live-file')
+        ->and(file_get_contents($running.'/env/app.env'))->toContain('DB_PASSWORD=fake');
 });

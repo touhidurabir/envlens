@@ -62,7 +62,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
   None of them can be accepted by the baseline.
 
 ### Fixed
-- The production guard can no longer be avoided with `--env`, `--path` or a target path in another project.
+- The production guard can no longer be avoided with `--env`, with a `--path` beside, above or below the app, or with a
+  target path in another project.
 - The backup directory is set back to `0700` when its mode was loosened, and a symlinked one is refused.
 - Nothing is written when the backup directory can be reached from the web, for example because all of `storage/` is
   linked into `public/`.

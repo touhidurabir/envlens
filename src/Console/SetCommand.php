@@ -59,22 +59,6 @@ final class SetCommand extends EnvLensCommand
 
         $path = $this->resolve($fileName);
         $dryRun = (bool) $this->option('dry-run');
-        $production = ! $dryRun && $this->lens()->guard()->isProduction($this->basePath());
-
-        // Before anything prompts: nobody types a secret only to be refused.
-        if ($production && ! $this->input->isInteractive()) {
-            $file = $fileName === $this->sourceName() ? '' : " --file={$fileName}";
-
-            return $this->refuse('production', "Refusing to change env files in production without a person at a terminal. Ask the user to run it themselves: php artisan env:set {$key} --force{$file}");
-        }
-
-        if ($production && ! (bool) $this->option('force')) {
-            return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
-        }
-
-        if ($this->refusesNoBackup()) {
-            return $this->refuseNoBackup();
-        }
 
         if (! $this->isEnvFileName($path)) {
             return $this->refuse('not-env-file', "{$fileName} is not an env file. env:set writes .env, .env.* and *.env files only.", 2);
@@ -92,6 +76,24 @@ final class SetCommand extends EnvLensCommand
 
         if ($location === false || $base === false || ! str_starts_with($location, rtrim($base, '/\\').DIRECTORY_SEPARATOR)) {
             return $this->refuse('outside-project', "{$fileName} is outside the project; env:set only writes env files inside it.", 2);
+        }
+
+        $production = ! $dryRun && $this->writesToProduction($path);
+
+        // Before anything prompts: nobody types a secret only to be refused.
+        if ($production && ! $this->input->isInteractive()) {
+            $file = ($fileName === $this->sourceName() ? '' : " --file={$fileName}")
+                .($this->stringOption('path') === '' ? '' : " --path={$this->stringOption('path')}");
+
+            return $this->refuse('production', "Refusing to change env files in production without a person at a terminal. Ask the user to run it themselves: php artisan env:set {$key} --force{$file}");
+        }
+
+        if ($production && ! (bool) $this->option('force')) {
+            return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
+        }
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
         }
 
         $target = EnvFile::fromPath($path);

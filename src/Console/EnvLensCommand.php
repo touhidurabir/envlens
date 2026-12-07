@@ -165,17 +165,38 @@ abstract class EnvLensCommand extends Command
     }
 
     /**
-     * The projects that decide how $path is treated: --path, the running app, and the file's own folder when it
-     * is outside --path (an absolute path, `..` or a link).
+     * The projects that decide how $path is treated: --path, the running app, every app folder above the file, and
+     * the file's own folder unless --path is an app that contains it. So no --path, above or below an app, hides it.
      *
      * @return list<string>
      */
     private function projectsOf(string $path): array
     {
-        $file = str_replace('\\', '/', self::canonical($path));
-        $base = rtrim(str_replace('\\', '/', $this->basePath()), '/').'/';
+        $base = $this->basePath();
+        $folder = dirname(str_replace('\\', '/', self::canonical($path)));
+        $inside = str_starts_with($folder.'/', rtrim(str_replace('\\', '/', $base), '/').'/');
+        $projects = [$base, base_path()];
 
-        return [$this->basePath(), base_path(), ...(str_starts_with($file, $base) ? [] : [dirname($file)])];
+        // A nested docker/.env is not an app's own; a folder that only holds several apps says nothing about them.
+        if (! $inside || ! self::isApp($base)) {
+            $projects[] = $folder;
+        }
+
+        do {
+            if (self::isApp($folder)) {
+                $projects[] = $folder;
+            }
+
+            $child = $folder;
+            $folder = dirname($folder);
+        } while ($folder !== $child);
+
+        return array_values(array_unique($projects));
+    }
+
+    private static function isApp(string $folder): bool
+    {
+        return @is_file($folder.'/artisan') || @is_file($folder.'/composer.json');
     }
 
     /**
