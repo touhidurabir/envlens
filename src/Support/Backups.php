@@ -143,7 +143,10 @@ final class Backups
         $real = self::real($dir).'/';
 
         foreach ($leads as [$public, $target]) {
-            if (str_starts_with($real, self::real($target).'/')) {
+            $lead = self::real($target).'/';
+
+            // Ignoring case: PUBLIC is public on macOS and Windows, and refusing it elsewhere does no harm.
+            if (strncasecmp($real, $lead, strlen($lead)) === 0) {
                 return str_replace('\\', '/', $public);
             }
         }

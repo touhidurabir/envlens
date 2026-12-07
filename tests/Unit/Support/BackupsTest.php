@@ -176,3 +176,14 @@ it('never writes a backup through a broken link with its name', function (): voi
     expect(basename(Backups::copy(dirname($dir).'/NOTES.md', $dir)))->toBe('NOTES.md.20261027000000-1')
         ->and(is_file(dirname($dir).'/leak.txt'))->toBeFalse();
 })->skipOnWindows();
+
+it('refuses a public backup directory spelled in another case', function (callable $backups): void {
+    $dir = webProject();
+    mkdir("$dir/public/sub");
+
+    expect(fn () => Backups::copy("$dir/NOTES.md", $backups($dir)))->toThrow(RuntimeException::class, 'reached from the web')
+        ->and(glob("$dir/public/sub/*"))->toBe([]);
+})->with([
+    'the folder' => [fn (string $dir): string => "$dir/PUBLIC/sub/backups"],
+    'a parent' => [fn (string $dir): string => dirname($dir).'/'.strtoupper(basename($dir)).'/public/sub/backups'],
+]);
