@@ -19,7 +19,7 @@ final class Backups
         $dir = rtrim($dir, '/\\');
         self::prepare($dir);
 
-        $backup = self::nextPath($path, $dir);
+        $backup = self::claim($path, $dir);
 
         if (! @copy($path, $backup)) {
             throw new RuntimeException("envlens: could not back up [{$path}].");
@@ -34,7 +34,7 @@ final class Backups
      * Where the next backup of $path goes: `<basename>.<YmdHis>` in UTC (local time repeats an hour a year), or with `-N` after the last one of this second. A
      * name that pruning freed is not used again, since the newest backup would then look like the oldest.
      */
-    public static function nextPath(string $path, string $dir): string
+    private static function nextPath(string $path, string $dir): string
     {
         $name = basename($path).'.'.now('UTC')->format('YmdHis');
         $last = -1;
@@ -52,6 +52,35 @@ final class Backups
         }
 
         return $path;
+    }
+
+    /**
+     * An empty, private file for the next backup of $path. It is created only if the name is still free, so commands
+     * that run at the same time never share one.
+     *
+     * @throws RuntimeException
+     */
+    public static function claim(string $path, string $dir): string
+    {
+        for ($try = 0; $try < 100; $try++) {
+            $backup = self::nextPath($path, $dir);
+            $handle = @fopen($backup, 'x');
+
+            if ($handle !== false) {
+                fclose($handle);
+                @chmod($backup, 0600);
+
+                return $backup;
+            }
+
+            clearstatcache();
+
+            if (! file_exists($backup) && ! is_link($backup)) {
+                break;
+            }
+        }
+
+        throw new RuntimeException("envlens: could not create a backup of [{$path}] in [{$dir}].");
     }
 
     public static function limit(): mixed
@@ -74,8 +103,8 @@ final class Backups
 
         $dir = dirname($backup);
         $others = preg_grep('/^'.preg_quote($m[1], '/').'\.\d{14}(-\d+)?$/D', array_diff(@scandir($dir) ?: [], [$new])) ?: [];
-        // Natural order puts -10 after -2.
-        rsort($others, SORT_NATURAL);
+        // By when they were made, then by name (natural order puts -10 after -2). Before 1.2 names were in local time.
+        usort($others, static fn (string $a, string $b): int => [(int) @filemtime($dir.'/'.$b), strnatcmp($b, $a)] <=> [(int) @filemtime($dir.'/'.$a), 0]);
 
         foreach (array_slice($others, $limit - 1) as $old) {
             if (is_file($dir.'/'.$old)) {

@@ -31,7 +31,8 @@ abstract class EnvLensCommand extends Command
         try {
             $path = $this->input->hasOption('path') ? $this->option('path') : null;
 
-            if (is_string($path) && $path !== '' && ! is_dir($path)) {
+            // realpath() too: is_dir() also takes a stream URL (file://...), which the path checks can't follow.
+            if (is_string($path) && $path !== '' && (! is_dir($path) || realpath($path) === false)) {
                 return $this->failure('missing-path', "Path not found: {$path}", 2);
             }
 
@@ -213,6 +214,10 @@ abstract class EnvLensCommand extends Command
     /** The env:set command a person can paste to change $key in the env file at $path. */
     protected function setCommandFor(string $key, string $path): string
     {
+        // Where the file really is, but a linked .env stays with its app.
+        $path = is_link($path) && basename($path) !== basename($this->sourceName())
+            ? self::canonical($path)
+            : (realpath(dirname($path)) ?: dirname($path)).'/'.basename($path);
         $inside = $this->relativePath($path);
         $project = $this->stringOption('path');
 
@@ -305,7 +310,7 @@ abstract class EnvLensCommand extends Command
     private static function canonical(string $path): string
     {
         $path = rtrim($path, '/\\');
-        $real = realpath($path);
+        $real = @realpath($path);
 
         if ($real !== false) {
             return $real;
@@ -321,7 +326,7 @@ abstract class EnvLensCommand extends Command
         }
 
         $directory = implode('/', array_slice($segments, 0, -1));
-        $realDirectory = realpath($directory === '' ? '/' : $directory);
+        $realDirectory = @realpath($directory === '' ? '/' : $directory);
 
         return ($realDirectory !== false ? $realDirectory : $directory).'/'.end($segments);
     }

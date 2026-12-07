@@ -101,7 +101,8 @@ function backupsNamed(array $names): string
 {
     $dir = fixtureProject('basic').'/backups';
     mkdir($dir);
-    array_map(fn (string $name) => touch($dir.'/'.$name), $names);
+    // One time for all, so the names decide the order.
+    array_map(fn (string $name) => touch($dir.'/'.$name, 1_700_000_000), $names);
 
     return $dir;
 }
@@ -307,3 +308,30 @@ it('removes old backups once the settings or the skill are written', function (c
     'settings' => [fn (string $dir, string $path) => (new ClaudeSettings)->addDenyRules($path, ['Read(./.env)'], "$dir/backups"), '.claude/settings.json', '{}'],
     'skill' => [fn (string $dir, string $path) => (new SkillInstaller(new Filesystem))->install($dir, 'claude', true, "$dir/backups"), '.claude/skills/envlens/SKILL.md', "---\nname: envlens\n---\nmine\n"],
 ]);
+
+it('takes a backup name at once, so a parallel command cannot take it too', function (): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = backupsNamed([]);
+
+    $names = array_map(fn (): string => basename(Backups::claim('.env', $dir)), range(1, 3));
+
+    expect($names)->toBe(['.env.20261027000000', '.env.20261027000000-1', '.env.20261027000000-2'])
+        ->and(array_filter($names, fn (string $name): bool => is_file($dir.'/'.$name)))->toHaveCount(3);
+
+    if (posixPermissions()) {
+        expect(fileperms($dir.'/'.$names[0]) & 0777)->toBe(0600);
+    }
+});
+
+it('removes the oldest backups by when they were made, not by a name in another timezone', function (): void {
+    // Before 1.2 names were in local time, so in Dhaka they are six hours ahead of the UTC names.
+    $dir = backupsNamed([]);
+    touch($dir.'/.env.20261207210000', strtotime('2026-12-07 15:00:00 UTC'));
+    touch($dir.'/.env.20261207211000', strtotime('2026-12-07 15:10:00 UTC'));
+    touch($dir.'/.env.20261207152000', strtotime('2026-12-07 15:20:00 UTC'));
+    touch($dir.'/.env.20261207153000', strtotime('2026-12-07 15:30:00 UTC'));
+
+    Backups::prune($dir.'/.env.20261207153000', 2);
+
+    expect(array_map(basename(...), (array) glob($dir.'/.env.*')))->toBe(['.env.20261207152000', '.env.20261207153000']);
+});

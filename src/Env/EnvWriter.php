@@ -53,7 +53,7 @@ final class EnvWriter
      * Backups go to $backupDir, or else to the `backup_path` option (default
      * `storage/envlens/backups`) resolved against the directory of $path. The directory is
      * prepared by Backups::prepare(). A backup is
-     * named `<basename>.<YmdHis>`, see Backups::nextPath().
+     * named `<basename>.<YmdHis>`, see Backups::claim().
      *
      * @throws RuntimeException when any step of the write fails; the original file is left untouched.
      */
@@ -128,7 +128,7 @@ final class EnvWriter
         $backupDir = rtrim($backupDir, '/\\');
         Backups::prepare($backupDir);
 
-        return Backups::nextPath($path, $backupDir);
+        return Backups::claim($path, $backupDir);
     }
 
     /** Create the file private (0600), fill it, and only then apply the final mode. */

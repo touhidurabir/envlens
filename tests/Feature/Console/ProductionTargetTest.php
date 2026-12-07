@@ -500,5 +500,35 @@ it('suggests a command that reaches the refused file', function (string $command
     'env:set, --path' => ['env:set', fn (string $www): array => ['key' => 'A', 'value' => '2', '--file' => '.env.staging', '--path' => $www.'/my prod'],
         fn (string $www): string => 'php artisan env:set A --force --file=.env.staging --path='.escapeshellarg($www.'/my prod')],
     'env:sync, elsewhere' => ['env:sync', fn (string $www): array => ['source' => '.env', 'target' => $www.'/my prod/.env', '--path' => $www.'/dev'],
-        fn (string $www): string => 'php artisan env:set KEY --force --path='.escapeshellarg($www.'/my prod')],
+        fn (string $www): string => 'php artisan env:set KEY --force --path='.escapeshellarg((string) realpath($www.'/my prod'))],
 ]);
+
+it('takes only a real folder as --path, not a stream URL', function (string $command, array $arguments) {
+    $www = sharedServer(false);
+    touch($www.'/dev/artisan');
+    $url = 'file://'.(str_starts_with($www, '/') ? '' : '/').str_replace('\\', '/', $www).'/dev';
+
+    $exit = Artisan::call($command, $arguments + ['--path' => $url, '--json' => true]);
+
+    expect($exit)->toBe(2)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('missing-path')
+        ->and(file_get_contents($www.'/prod/.env'))->toBe(PRODUCTION_ENV);
+})->with([
+    'read' => ['env:keys', ['--file' => '../prod/.env', '--reveal' => true]],
+    'write' => ['env:sync', ['source' => '.env', 'target' => '../prod/.env', '--force' => true]],
+]);
+
+it('suggests the real place of a file reached through .. or a linked folder', function (callable $target) {
+    $www = sharedServer();
+
+    Artisan::call('env:sync', ['source' => '.env', 'target' => $target($www), '--path' => $www.'/dev', '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['message'])->toEndWith('php artisan env:set KEY --force --path='.$www.'/prod');
+})->with([
+    '..' => [fn (string $www): string => '../prod/.env'],
+    'linked folder' => [function (string $www): string {
+        symlink($www.'/prod', $www.'/dev/lnk');
+
+        return 'lnk/.env';
+    }],
+])->skipOnWindows();

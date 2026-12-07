@@ -419,7 +419,7 @@ it('keeps 10 backups of a file unless keep_backups says otherwise', function (ar
     file_put_contents("$dir/.env", "OLD=1\n");
     mkdir("$dir/backups");
     foreach (range(10, 21) as $day) {
-        touch("$dir/backups/.env.202601{$day}000000");
+        touch("$dir/backups/.env.202601{$day}000000", 1_700_000_000);
     }
 
     $backup = writer($options)->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups");
