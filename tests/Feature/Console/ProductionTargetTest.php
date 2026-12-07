@@ -197,3 +197,53 @@ it('knows the running app\'s env file when --path is elsewhere, whatever it is c
     expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('live-file')
         ->and(file_get_contents($running.'/env/app.env'))->toContain('DB_PASSWORD=fake');
 });
+
+/** A production app whose .env is a link to a file with another name, kept outside every project. */
+function productionWithLinkedEnv(): string
+{
+    $production = fixtureProject('basic');
+    $secrets = fixtureProject('basic');
+    unlink($production.'/.env');
+    unlink($secrets.'/.env');
+    file_put_contents($secrets.'/prod-app.env', PRODUCTION_ENV);
+    symlink($secrets.'/prod-app.env', $production.'/.env');
+
+    return $production;
+}
+
+it('never writes another production env file that is a link to a file with another name', function (string $command, callable $arguments, string $code) {
+    $production = productionWithLinkedEnv();
+
+    $exit = Artisan::call($command, $arguments($production.'/.env') + ['--path' => localProject(), '--force' => true, '--json' => true]);
+
+    expect($exit)->toBe(1)
+        ->and(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe($code)
+        ->and(file_get_contents($production.'/.env'))->toBe(PRODUCTION_ENV);
+})->with('write commands')->skipOnWindows();
+
+it('follows a chain of links, absolute or relative', function (callable $link) {
+    $production = productionWithLinkedEnv();
+    $path = localProject();
+    symlink($link($production), $path.'/.env.linked');
+
+    $exit = Artisan::call('env:sync', ['source' => '.env', 'target' => '.env.linked', '--path' => $path, '--force' => true, '--json' => true]);
+
+    expect($exit)->toBe(1)->and(file_get_contents($production.'/.env'))->toBe(PRODUCTION_ENV);
+})->with([
+    'absolute' => [fn (string $production): string => $production.'/.env'],
+    'relative' => [fn (string $production): string => '../'.basename($production).'/.env'],
+])->skipOnWindows();
+
+it('still syncs the local app\'s own linked env file', function () {
+    $path = localProject();
+    $shared = fixtureProject('basic');
+    rename($path.'/.env', $shared.'/dev-app.env');
+    symlink($shared.'/dev-app.env', $path.'/.env');
+    unlink($shared.'/.env');
+    file_put_contents($path.'/.env.example', "APP_NAME=\nNEW_KEY=\n");
+
+    $exit = Artisan::call('env:sync', ['source' => '.env.example', 'target' => '.env', '--path' => $path, '--json' => true]);
+
+    expect($exit)->toBe(0)->and(is_link($path.'/.env'))->toBeTrue()
+        ->and(file_get_contents($shared.'/dev-app.env'))->toContain('NEW_KEY=');
+})->skipOnWindows();

@@ -15,6 +15,7 @@ use Touhidurabir\EnvLens\Exceptions\EnvFileNotFound;
 use Touhidurabir\EnvLens\Exceptions\ProductionGuardException;
 use Touhidurabir\EnvLens\Exceptions\UnsafeBackupDirectory;
 use Touhidurabir\EnvLens\Scanning\UsageIndex;
+use Touhidurabir\EnvLens\Scanning\UsageScanner;
 use Touhidurabir\EnvLens\Support\Terminal;
 
 abstract class EnvLensCommand extends Command
@@ -173,25 +174,47 @@ abstract class EnvLensCommand extends Command
     private function projectsOf(string $path): array
     {
         $base = $this->basePath();
-        $folder = dirname(str_replace('\\', '/', self::canonical($path)));
-        $inside = str_starts_with($folder.'/', rtrim(str_replace('\\', '/', $base), '/').'/');
+        $inside = rtrim(str_replace('\\', '/', $base), '/').'/';
         $projects = [$base, base_path()];
 
-        // A nested docker/.env is not an app's own; a folder that only holds several apps says nothing about them.
-        if (! $inside || ! self::isApp($base)) {
-            $projects[] = $folder;
-        }
-
-        do {
-            if (self::isApp($folder)) {
+        foreach (self::foldersOf($path) as $folder) {
+            // A nested docker/.env is not an app's own; a folder that only holds several apps says nothing about them.
+            if (! str_starts_with($folder.'/', $inside) || ! self::isApp($base)) {
                 $projects[] = $folder;
             }
 
-            $child = $folder;
-            $folder = dirname($folder);
-        } while ($folder !== $child);
+            do {
+                if (self::isApp($folder)) {
+                    $projects[] = $folder;
+                }
+
+                $child = $folder;
+                $folder = dirname($folder);
+            } while ($folder !== $child);
+        }
 
         return array_values(array_unique($projects));
+    }
+
+    /**
+     * The folder $path is in and, when it is a link, the folder of every link on the way and of the file it leads
+     * to: an app's .env may be a link to a file elsewhere with another name.
+     *
+     * @return list<string>
+     */
+    private static function foldersOf(string $path): array
+    {
+        $folders = [dirname(self::canonical($path))];
+
+        // The OS gives up on longer chains too.
+        for ($hop = 0; $hop < 40 && is_link($path); $hop++) {
+            $folder = realpath(dirname($path)) ?: dirname($path);
+            $folders[] = $folder;
+            $target = (string) readlink($path);
+            $path = UsageScanner::isAbsolute($target) ? $target : $folder.'/'.$target;
+        }
+
+        return array_values(array_unique(array_map(static fn (string $folder): string => str_replace('\\', '/', $folder), $folders)));
     }
 
     private static function isApp(string $folder): bool
