@@ -531,3 +531,19 @@ it('does not echo an invalid key, which may hold a value', function () {
         ->doesntExpectOutputToContain('hunter2')
         ->assertExitCode(2);
 });
+
+it('changes nothing when the backup would be reachable from the web', function () {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "APP_ENV=local\nAPP_NAME=x\n");
+    app()->usePublicPath($path.'/public');
+    config(['envlens.write.backup_path' => 'public/backups']);
+
+    $exit = Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--path' => $path, '--json' => true]);
+    $error = json_decode(Artisan::output(), true)['error'];
+
+    expect($exit)->toBe(1)
+        ->and($error['code'])->toBe('write-failed')
+        ->and($error['message'])->toContain('reached from the web')
+        ->and(file_get_contents($path.'/.env'))->toBe("APP_ENV=local\nAPP_NAME=x\n")
+        ->and(glob($path.'/.envlens-*'))->toBe([]);
+});

@@ -997,7 +997,9 @@ optional.
 - **Backups.** Before modifying a file EnvLens copies it to `storage/envlens/backups/<file>.YmdHis` (a `-N`
   suffix is added if that name is taken), keeping the file's mode. The directory (`write.backup_path`) is created
   `0700`, and set back to `0700` on later writes unless it also holds other files. It must not be a symlink itself (its
-  parents may be). Its own `.gitignore` (`*` and `!.gitignore`) keeps backups out of git. Turn backups off with
+  parents may be). EnvLens changes nothing when the directory is in `public/`, or a link directly in `public/` or in
+  `filesystems.links` leads to it: never link all of `storage/`, only `storage/app/public`. It can't see a download route
+  or a wrong web root, so for stricter setups use an absolute path outside the project, such as `/var/backups/my-app`. Its own `.gitignore` (`*` and `!.gitignore`) keeps backups out of git. Turn backups off with
   `write.backup`.
 - **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
 
