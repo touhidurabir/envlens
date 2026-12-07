@@ -54,6 +54,7 @@ php artisan env:set STRIPE_SECRET
 
 Then confirm it is set: `php artisan env:explain STRIPE_SECRET --json` shows the value masked. A value already in a
 secret manager can be piped instead: `op read "op://vault/stripe/secret" | php artisan env:set STRIPE_SECRET --stdin --json`.
+Empty input is refused (`no-value`): the command before the pipe failed, so report that instead of retrying.
 
 ## Reading results
 

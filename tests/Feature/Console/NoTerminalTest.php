@@ -89,6 +89,31 @@ it('reads an env:set value from piped input without showing it', function () {
         ->and(EnvFile::fromPath($path.'/.env')->get('DB_PASSWORD'))->toBe('piped-Secret-42');
 });
 
+it('refuses an empty --stdin, which a failed command before the pipe leaves', function (string $input, string $key, string ...$options) {
+    $path = noTerminalProject();
+    $before = file_get_contents($path.'/.env');
+
+    [$code, $output] = withInput($path, $input, 'env:set', $key, '--stdin', '--json', ...$options);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('"no-value"')
+        ->and(file_get_contents($path.'/.env'))->toBe($before);
+})->with([
+    'nothing, for a secret' => ['', 'DB_PASSWORD'],
+    'only a line break' => ["\n", 'DB_PASSWORD'],
+    'a normal key' => ['', 'APP_NAME'],
+    'a new key' => ['', 'BRAND_NEW_TOKEN', '--new'],
+]);
+
+it('still clears a secret when asked to with an empty value', function () {
+    $path = noTerminalProject();
+    file_put_contents($path.'/.env', "APP_ENV=local\nDB_PASSWORD=old-Secret-9\n");
+
+    [$code] = withoutTerminal($path, 'env:set', 'DB_PASSWORD', '');
+
+    expect($code)->toBe(0)->and(file_get_contents($path.'/.env'))->toContain("DB_PASSWORD=\n");
+});
+
 it('exits 2 from env:set given both --stdin and a value', function () {
     [$code] = withInput(noTerminalProject(), 'x', 'env:set', 'APP_NAME', 'y', '--stdin');
 

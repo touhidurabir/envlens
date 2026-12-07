@@ -426,6 +426,7 @@ php artisan env:set REPORTS_BUCKET reports --new   # a key nothing reads yet
 |---|---|
 | The key is unknown (not in the file, the example, config or code) | Refused unless `--new`, with close names suggested (`STRIPE_SECRTE` → `STRIPE_SECRET`) |
 | The key is a secret (by name, by its new or current value, or `--sensitive`) | A value on the command line is refused, since it would end up in shell history and logs. Type it at the prompt or use `--stdin`. `""` (empty) is allowed. |
+| `--stdin` gets nothing (the command before the pipe failed) | Refused. To clear a key on purpose, pass `""`. |
 | The value breaks a rule in `env.rules.php` | Refused. A failed check inferred from config only warns. |
 | The key already has a value | In a terminal you confirm `old → new` (secrets: just that it changes). Without a terminal it goes ahead, with a backup. |
 | A real-looking secret for the example file | Refused: the example is committed |

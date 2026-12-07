@@ -212,7 +212,10 @@ final class SetCommand extends EnvLensCommand
                 return $this->refuse('usage', '--stdin needs piped input, for example: op read ... | php artisan env:set KEY --stdin. Leave it out to type the value.', 2);
             }
 
-            return preg_replace('/\r?\n\z/', '', $this->readStdin()) ?? '';
+            $piped = preg_replace('/\r?\n\z/', '', $this->readStdin()) ?? '';
+
+            // A failed `op read ... |` sends nothing; taking that as the value would wipe the key with exit 0.
+            return $piped !== '' ? $piped : $this->refuse('no-value', "Nothing came in on --stdin, so {$key} was not changed. Check the command before the pipe. To clear it on purpose: php artisan env:set {$key} \"\"");
         }
 
         if (is_string($argument)) {
