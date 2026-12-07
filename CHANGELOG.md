@@ -14,7 +14,8 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
   a terminal.
 - `--json` on `env:sync`, `env:generate` and `env:cleanup`.
 - An agent skill and a Laravel Boost guideline (`resources/boost/`).
-- `env:skill`: installs the skill for Claude Code, Codex or Cursor without Boost, and offers Claude Code deny rules.
+- `env:skill`: installs the skill for the coding agents a project uses, without Boost, and offers deny rules for env
+  files where the agent supports them.
 - `env-tracked` and `env-not-ignored`: `env:audit` and `env:audit --ci` fail when git tracks the env file or doesn't
   ignore it. A file that is listed in `.gitignore` but was committed anyway counts as tracked. Skipped without git or a
   repository.
