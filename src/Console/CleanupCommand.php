@@ -25,18 +25,30 @@ final class CleanupCommand extends EnvLensCommand
         {--vendor : Also scan the config of every vendor package and report framework usage in full}
         {--dry-run : Show the keys without removing them}
         {--force : Apply changes (skips the dry-run fallback; required in production)}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
+        {--json : Output JSON, never prompt}
         {--path= : Project base path}';
 
     protected $description = 'Remove extra or unused keys from an env file (keys the app reads are always kept)';
 
     protected function perform(): int
     {
+        $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $unused = (bool) $this->option('unused');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
-
         $targetName = $this->stringOption('file', $this->stringArgument('target', $this->exampleName()));
+
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
+        }
+
+        $production = $this->touchesProduction($this->resolve($targetName));
         $target = $this->envFile($targetName);
         $targetPath = (string) $target->path();
         $live = $this->isLiveEnv($targetPath);
@@ -44,15 +56,11 @@ final class CleanupCommand extends EnvLensCommand
         if ($production && ! $dryRun) {
             // The app's own env file is never written in production, --force or not.
             if ($live) {
-                $this->error("Refusing to remove keys from {$targetName} in production. Remove them by hand, or clean up on a non-production machine.");
-
-                return 1;
+                return $this->refuseWith('env:cleanup', 'production', "Refusing to remove keys from {$targetName} in production.{$this->becauseOf($targetPath)} Only a person should remove them there; or clean up on a non-production machine.");
             }
 
             if (! $force) {
-                $this->error('Refusing to remove keys without --force in production.');
-
-                return 1;
+                return $this->refuseWith('env:cleanup', 'force-required', 'Refusing to remove keys without --force in production.'.$this->becauseOf($targetPath));
             }
         }
 
@@ -61,9 +69,7 @@ final class CleanupCommand extends EnvLensCommand
         $sourceName = null;
 
         if (! $index->hasConfigUsages()) {
-            $this->error('No config files were scanned; refusing to treat every key as unused.');
-
-            return 2;
+            return $this->refuseWith('env:cleanup', 'no-config', 'No config files were scanned; refusing to treat every key as unused.', 2);
         }
 
         if ($unused) {
@@ -78,9 +84,7 @@ final class CleanupCommand extends EnvLensCommand
             $source = $this->envFile($sourceName);
 
             if (realpath($targetPath) !== false && realpath($targetPath) === realpath((string) $source->path())) {
-                $this->error('Source and target are the same file.');
-
-                return 2;
+                return $this->refuseWith('env:cleanup', 'same-file', 'Source and target are the same file.', 2);
             }
 
             $extra = $sync->extraKeys($source, $target);
@@ -92,9 +96,7 @@ final class CleanupCommand extends EnvLensCommand
         $preview = $dryRun || (! $interactive && ! $force);
 
         if (! $preview && $index->warnings() !== []) {
-            $this->error('Some files could not be scanned, so a key only they read could be removed by mistake. Fix them first, or use --dry-run to see the plan.');
-
-            return 2;
+            return $this->refuseWith('env:cleanup', 'scan-warnings', 'Some files could not be scanned, so a key only they read could be removed by mistake. Fix them first, or use --dry-run to see the plan.', 2);
         }
 
         // Termwind writes to stdout until told otherwise; send it through this command's output.
@@ -118,7 +120,7 @@ final class CleanupCommand extends EnvLensCommand
         if ($remove === []) {
             $this->newLine();
 
-            return 0;
+            return $this->cleanupJson($sourceName, $targetName, true, null, []);
         }
 
         $this->summary($remove, $kept, $target);
@@ -128,16 +130,17 @@ final class CleanupCommand extends EnvLensCommand
 
             if ($lost > 0) {
                 $this->newLine();
+                $keptBackup = $this->makesBackup() ? ' (a backup is kept)' : '';
                 $this->warn($lost === 1
-                    ? "  1 key has a value in {$targetName}; it is lost on removal (a backup is kept)."
-                    : "  {$lost} keys have values in {$targetName}; they are lost on removal (a backup is kept).");
+                    ? "  1 key has a value in {$targetName}; it is lost on removal{$keptBackup}."
+                    : "  {$lost} keys have values in {$targetName}; they are lost on removal{$keptBackup}.");
             }
         }
 
         if ($preview) {
             $this->newLine();
 
-            return 0;
+            return $this->cleanupJson($sourceName, $targetName, true, null, $remove);
         }
 
         $selected = $remove;
@@ -173,8 +176,13 @@ final class CleanupCommand extends EnvLensCommand
             }
         }
 
-        $writer = $this->lens()->writer();
-        $backup = $writer->write($targetPath, $writer->apply($target, $sync->planRemoval($selected)), $this->backupDir());
+        if (! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $this->lens()->writer()->apply($target, $sync->planRemoval($selected)));
         $count = count($selected);
 
         render(<<<HTML
@@ -194,7 +202,36 @@ final class CleanupCommand extends EnvLensCommand
 
         $this->newLine();
 
-        return 0;
+        return $this->cleanupJson($sourceName, $targetName, false, $backup ?? '', $selected);
+    }
+
+    /**
+     * With --json, the result; otherwise exit 0. Values of removed keys are never included.
+     *
+     * @param  list<string>  $keys
+     */
+    private function cleanupJson(?string $sourceName, string $targetName, bool $dryRun, ?string $backup, array $keys): int
+    {
+        if (! $this->wantsJson()) {
+            return 0;
+        }
+
+        $sensitivity = $this->lens()->sensitivity();
+
+        return $this->json('env:cleanup', [
+            'source' => $sourceName,
+            'target' => $targetName,
+            'dry_run' => $dryRun,
+            'written' => $backup !== null,
+            'backup' => $backup === null || $backup === '' ? null : $this->relativePath($backup),
+            'changes' => array_map(static fn (string $key): array => [
+                'key' => $key,
+                'action' => 'remove',
+                'reason' => $sourceName === null ? 'unused' : 'extra',
+                'value' => null,
+                'sensitive' => $sensitivity->isSensitive($key),
+            ], $keys),
+        ]);
     }
 
     private function header(string $targetName, ?string $sourceName, int $count, bool $dryRun, bool $preview): void

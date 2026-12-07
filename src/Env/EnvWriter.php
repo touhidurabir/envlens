@@ -8,6 +8,7 @@ use Illuminate\Filesystem\Filesystem;
 use RuntimeException;
 use Touhidurabir\EnvLens\Mutation\Change;
 use Touhidurabir\EnvLens\Mutation\Plan;
+use Touhidurabir\EnvLens\Support\Backups;
 
 final class EnvWriter
 {
@@ -28,6 +29,10 @@ final class EnvWriter
         $eol = $file->eol();
         $lines = $file->lines();
 
+        foreach ($plan->updates() as $change) {
+            $lines = $this->update($lines, $change);
+        }
+
         foreach ($plan->removes() as $change) {
             $lines = $this->remove($lines, $change->key);
         }
@@ -42,17 +47,17 @@ final class EnvWriter
     }
 
     /**
-     * Returns the backup path, or null when no backup was made.
+     * Returns the backup path, or null when no backup was made ($makeBackup false, the `backup` option off, a new file).
      *
      * Paths are joined with `/`, which PHP accepts on every OS, so returned paths read the same everywhere.
      * Backups go to $backupDir, or else to the `backup_path` option (default
      * `storage/envlens/backups`) resolved against the directory of $path. The directory is
-     * created private (0700) with a `.gitignore` that ignores everything in it. A backup is
-     * named `<basename>.<YmdHis>`, with `-N` appended when that name is already taken.
+     * prepared by Backups::prepare(). A backup is
+     * named `<basename>.<YmdHis>`, see Backups::claim().
      *
      * @throws RuntimeException when any step of the write fails; the original file is left untouched.
      */
-    public function write(string $path, EnvFile $file, ?string $backupDir = null): ?string
+    public function write(string $path, EnvFile $file, ?string $backupDir = null, bool $makeBackup = true): ?string
     {
         // Write through a symlinked .env (shared-file deploys) instead of replacing the link.
         $target = is_link($path) ? (realpath($path) ?: $path) : $path;
@@ -71,7 +76,7 @@ final class EnvWriter
         try {
             $this->createRestricted($temp, $mode, $contents, "temporary file for [{$path}]");
 
-            if ($exists && $this->option('backup', true)) {
+            if ($exists && $makeBackup && $this->option('backup', true)) {
                 $existing = @file_get_contents($target);
 
                 if ($existing === false) {
@@ -102,6 +107,11 @@ final class EnvWriter
             }
         }
 
+        // Only now: a failed write must not cost an old backup.
+        if ($backup !== null) {
+            Backups::prune($backup, array_key_exists('keep_backups', $this->options) ? $this->options['keep_backups'] : Backups::KEEP);
+        }
+
         return $backup;
     }
 
@@ -116,33 +126,9 @@ final class EnvWriter
         }
 
         $backupDir = rtrim($backupDir, '/\\');
-        $this->ensureBackupDir($backupDir);
+        Backups::prepare($backupDir);
 
-        $base = $backupDir.'/'.basename($path).'.'.now()->format('YmdHis');
-        $candidate = $base;
-
-        for ($n = 1; file_exists($candidate); $n++) {
-            $candidate = $base.'-'.$n;
-        }
-
-        return $candidate;
-    }
-
-    private function ensureBackupDir(string $dir): void
-    {
-        if (! is_dir($dir)) {
-            if (! @mkdir($dir, 0700, true) && ! is_dir($dir)) {
-                throw new RuntimeException("envlens: could not create backup directory [{$dir}].");
-            }
-
-            @chmod($dir, 0700);
-        }
-
-        $ignore = $dir.'/.gitignore';
-
-        if (! is_file($ignore) && @file_put_contents($ignore, "*\n!.gitignore\n") === false) {
-            throw new RuntimeException("envlens: could not write [{$ignore}].");
-        }
+        return Backups::claim($path, $backupDir);
     }
 
     /** Create the file private (0600), fill it, and only then apply the final mode. */
@@ -209,6 +195,72 @@ final class EnvWriter
         }
 
         return array_values(array_filter($lines, static fn (int $i): bool => ! isset($drop[$i]), ARRAY_FILTER_USE_KEY));
+    }
+
+    /**
+     * Rewrite the assignment phpdotenv reads (the last one) in place, keeping its `export` prefix, the spacing
+     * before `=`, a trailing inline comment and the line's own ending. A multiline value is replaced whole.
+     *
+     * @param  list<EnvLine>  $lines
+     * @return list<EnvLine>
+     */
+    private function update(array $lines, Change $change): array
+    {
+        $at = null;
+        foreach ($lines as $i => $line) {
+            if ($line->type === EnvEntryType::Key && $line->key === $change->key) {
+                $at = $i;
+            }
+        }
+
+        if ($at === null) {
+            return $lines;
+        }
+
+        $line = $lines[$at];
+        $eol = str_ends_with($line->raw, "\r\n") ? "\r\n" : (str_ends_with($line->raw, "\n") ? "\n" : '');
+        $text = substr($line->raw, 0, strlen($line->raw) - strlen($eol));
+        $comment = '';
+
+        if (preg_match('/^(?:\xEF\xBB\xBF)?\s*(?:export\s+)?[A-Za-z0-9_][A-Za-z0-9_.]*\s*=/', $text, $m) === 1) {
+            $head = $m[0];
+            $rest = substr($text, strlen($head));
+            // An empty value followed by a comment (`KEY= # note`): the comment starts right after the spaces.
+            $comment = preg_match('/^[ \t]+#/', $rest) === 1 ? $rest : $this->inlineComment(ltrim($rest, " \t"));
+        } else {
+            $head = rtrim($text).'=';
+        }
+
+        $raw = $head.self::formatValue($change->value).$comment.$eol;
+        array_splice($lines, $at, 1, [new EnvLine(EnvEntryType::Key, $raw, $line->line, $line->key, $change->value, $line->exported)]);
+
+        return $lines;
+    }
+
+    /** The ` # comment` after a value (with its leading whitespace), or ''. */
+    private function inlineComment(string $value): string
+    {
+        $quote = $value[0] ?? '';
+
+        if ($quote === '"' || $quote === "'") {
+            for ($j = 1, $len = strlen($value); $j < $len; $j++) {
+                if ($quote === '"' && $value[$j] === '\\') {
+                    $j++;
+
+                    continue;
+                }
+
+                if ($value[$j] === $quote) {
+                    $after = substr($value, $j + 1);
+
+                    return preg_match('/^[ \t]+#/', $after) === 1 ? rtrim($after, "\r\n") : '';
+                }
+            }
+
+            return '';
+        }
+
+        return preg_match('/[ \t]+#.*$/s', $value, $m) === 1 ? $m[0] : '';
     }
 
     /**

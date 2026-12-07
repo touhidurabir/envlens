@@ -41,6 +41,8 @@ return [
         'backup' => true,
         // Relative to the project base path, or absolute. Created 0700 with a .gitignore that ignores it.
         'backup_path' => 'storage/envlens/backups',
+        // Backups kept of each file; older ones are deleted after a write. 0 keeps them all.
+        'keep_backups' => 10,
         'group_by_prefix' => true,
         'header_comment' => true,
         'remove_attached_comments' => true,

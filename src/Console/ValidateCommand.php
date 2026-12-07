@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Touhidurabir\EnvLens\Console;
 
+use Touhidurabir\EnvLens\Console\Concerns\BuildsRulePlans;
 use Touhidurabir\EnvLens\Console\Concerns\WritesAnnotations;
 use Touhidurabir\EnvLens\Env\EnvFile;
 use Touhidurabir\EnvLens\Exceptions\InvalidRulesFile;
@@ -25,6 +26,7 @@ use function Termwind\renderUsing;
 
 final class ValidateCommand extends EnvLensCommand
 {
+    use BuildsRulePlans;
     use WritesAnnotations;
 
     protected $signature = 'env:validate
@@ -115,7 +117,7 @@ final class ValidateCommand extends EnvLensCommand
         }
 
         $set = $hasRulesFile ? RuleSet::fromFile($this->resolve($rulesName)) : new RuleSet;
-        $plan = $this->plan($set, $hasRulesFile ? $rulesName : null, $values);
+        $plan = $this->rulePlan($set, $hasRulesFile ? $rulesName : null, $values);
         $report = $this->lens()->validator()->validate($values, $plan->rules, $set->messages, $plan->inferredKeys);
         $strict = (bool) $this->option('strict');
         $exit = $report->hasRuleFailures() || ($strict && $report->hasInferredFailures()) ? 1 : 0;
@@ -161,7 +163,7 @@ final class ValidateCommand extends EnvLensCommand
         }
 
         $set = $hasRulesFile ? RuleSet::fromFile($this->resolve($rulesName)) : new RuleSet;
-        $plan = $this->plan($set, $hasRulesFile ? $rulesName : null, $this->valuesForEnvironment());
+        $plan = $this->rulePlan($set, $hasRulesFile ? $rulesName : null, $this->valuesForEnvironment());
 
         $this->lens()->validator()->ensureUsable($plan->rules);
 
@@ -195,21 +197,6 @@ final class ValidateCommand extends EnvLensCommand
         }
 
         return $exists;
-    }
-
-    /**
-     * @param  array<string, mixed>  $values
-     */
-    private function plan(RuleSet $set, ?string $rulesName, array $values): RulePlan
-    {
-        return RulePlan::build(
-            $set,
-            $rulesName,
-            $this->environmentFor($values),
-            $set->infer ? $this->lens()->inferrer()->infer($this->index(), $this->exampleFile()) : null,
-            $this->lens()->sensitivity(),
-            $values,
-        );
     }
 
     /**
@@ -268,9 +255,7 @@ final class ValidateCommand extends EnvLensCommand
         }
 
         if (! $dryRun && $this->lens()->guard()->isProduction($this->basePath())) {
-            $this->error("Refusing to write {$name} in production: it belongs in the repository.");
-
-            return 1;
+            return $this->refuseWith('env:validate', 'production', "Refusing to write {$name} in production: it belongs in the repository.");
         }
 
         if (! $this->index(false)->hasConfigUsages()) {
@@ -373,18 +358,6 @@ final class ValidateCommand extends EnvLensCommand
                 }
             }
         }
-    }
-
-    /**
-     * The file's own APP_ENV, so validating .env.production on a laptop still applies production's rules.
-     *
-     * @param  array<string, mixed>  $values
-     */
-    private function environmentFor(array $values): string
-    {
-        $fromValues = $values['APP_ENV'] ?? null;
-
-        return $this->stringOption('environment', is_string($fromValues) && $fromValues !== '' ? $fromValues : (string) $this->laravel->environment());
     }
 
     private function parseFailure(UnparseableEnvFile $e, string $source): int

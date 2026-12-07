@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Touhidurabir\EnvLens\Console;
 
 use Touhidurabir\EnvLens\Console\Concerns\RendersChanges;
+use Touhidurabir\EnvLens\Console\Concerns\ReportsChangesAsJson;
 use Touhidurabir\EnvLens\Env\EnvFile;
+use Touhidurabir\EnvLens\Mutation\Change;
 use Touhidurabir\EnvLens\Mutation\GeneratedEnv;
 use Touhidurabir\EnvLens\Scanning\UsageIndex;
 
@@ -15,6 +17,7 @@ use function Termwind\renderUsing;
 final class GenerateCommand extends EnvLensCommand
 {
     use RendersChanges;
+    use ReportsChangesAsJson;
 
     protected $signature = 'env:generate
         {target? : File to generate (default: envlens.files.example)}
@@ -23,26 +26,41 @@ final class GenerateCommand extends EnvLensCommand
         {--no-defaults : Do not fill in literal defaults from config}
         {--dry-run : Show what would be written without writing}
         {--force : Overwrite an existing target without asking}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
+        {--json : Output JSON (the keys, not the file text), never prompt}
         {--path= : Project base path}';
 
     protected $description = 'Generate an example env file from a real one';
 
     protected function perform(): int
     {
+        $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $withValues = (bool) $this->option('with-values');
         $noDefaults = (bool) $this->option('no-defaults');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
+        $targetName = $this->stringArgument('target', $this->exampleName());
 
-        if ($production && $withValues) {
-            $this->error('Refusing to copy values in production.');
-
-            return 1;
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
         }
 
-        $targetName = $this->stringArgument('target', $this->exampleName());
+        $production = $this->touchesProduction($this->resolve($targetName));
+
+        if ($production && $withValues) {
+            return $this->refuseWith('env:generate', 'production', 'Refusing to copy values in production.'.$this->becauseOf($this->resolve($targetName)));
+        }
+
         $sourceName = $this->stringOption('source', $this->sourceName());
+
+        if ($withValues && $this->touchesProduction($this->resolve($sourceName))) {
+            return $this->refuseWith('env:generate', 'production', 'Refusing to copy values out of a production env file.');
+        }
 
         $source = $this->envFile($sourceName);
         $target = $this->envFile($targetName, false);
@@ -51,30 +69,22 @@ final class GenerateCommand extends EnvLensCommand
         $live = $this->isLiveEnv($targetPath);
 
         if (realpath($targetPath) !== false && realpath($targetPath) === realpath((string) $source->path())) {
-            $this->error('Source and target are the same file.');
-
-            return 2;
+            return $this->refuseWith('env:generate', 'same-file', 'Source and target are the same file.', 2);
         }
 
         if ($live && ! $dryRun) {
             // A generated file has no real values: writing it over the app's env file destroys every secret.
             if ($exists) {
-                $this->error("Refusing to overwrite {$targetName}: a generated file has no real values. Use env:sync {$sourceName} {$targetName} to add missing keys.");
-
-                return 1;
+                return $this->refuseWith('env:generate', 'live-file', "Refusing to overwrite {$targetName}: a generated file has no real values. Use env:sync {$sourceName} {$targetName} to add missing keys.");
             }
 
             if ($production) {
-                $this->error("Refusing to write {$targetName} in production.");
-
-                return 1;
+                return $this->refuseWith('env:generate', 'production', "Refusing to write {$targetName} in production.{$this->becauseOf($targetPath)}");
             }
         }
 
         if ($production && ! $dryRun && ! $force) {
-            $this->error('Refusing to generate without --force in production.');
-
-            return 1;
+            return $this->refuseWith('env:generate', 'force-required', 'Refusing to generate without --force in production.'.$this->becauseOf($targetPath));
         }
 
         $index = $this->index();
@@ -94,14 +104,12 @@ final class GenerateCommand extends EnvLensCommand
         if ($dryRun) {
             $this->newLine();
 
-            return 0;
+            return $this->generateJson($sourceName, $targetName, true, null, $result->changes);
         }
 
         if ($exists && ! $force) {
             if (! $this->input->isInteractive()) {
-                $this->error("{$targetName} exists. Use --force to overwrite.");
-
-                return 1;
+                return $this->refuseWith('env:generate', 'exists', "{$targetName} exists. Use --force to overwrite.");
             }
 
             if (! $this->confirm("{$targetName} exists. Overwrite?", false)) {
@@ -111,7 +119,13 @@ final class GenerateCommand extends EnvLensCommand
             }
         }
 
-        $backup = $this->lens()->writer()->write($targetPath, $result->file, $this->backupDir());
+        if ($exists && ! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $result->file);
 
         render(<<<HTML
             <div class="mx-2 mt-1">
@@ -130,7 +144,29 @@ final class GenerateCommand extends EnvLensCommand
 
         $this->newLine();
 
-        return 0;
+        return $this->generateJson($sourceName, $targetName, false, $backup ?? '', $result->changes);
+    }
+
+    /**
+     * With --json, the result; otherwise exit 0. $backup: null when nothing was written, '' when written without
+     * a backup.
+     *
+     * @param  list<Change>  $changes
+     */
+    private function generateJson(string $sourceName, string $targetName, bool $dryRun, ?string $backup, array $changes): int
+    {
+        if (! $this->wantsJson()) {
+            return 0;
+        }
+
+        return $this->json('env:generate', [
+            'source' => $sourceName,
+            'target' => $targetName,
+            'dry_run' => $dryRun,
+            'written' => $backup !== null,
+            'backup' => $backup === null || $backup === '' ? null : $this->relativePath($backup),
+            'changes' => $this->changesJson($changes),
+        ]);
     }
 
     private function header(string $sourceName, string $targetName, int $keys, bool $exists, bool $dryRun): void

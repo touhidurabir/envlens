@@ -294,3 +294,192 @@ it('keeps a section heading after a blank line', function (): void {
 
     expect(writer()->apply(EnvFile::fromString("A=1\n\n# Section\nB=2\nC=3\n"), $plan)->toString())->toBe("A=1\n\n# Section\nC=3\n");
 });
+
+function updatePlan(string $key, string $value): Plan
+{
+    return new Plan([new Change(ChangeType::Update, $key, $value)]);
+}
+
+it('updates a value in place, keeping its position', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=2\nC=3\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\nC=3\n")->and($out->get('B'))->toBe('x');
+});
+
+it('keeps the export prefix and an inline comment on update', function (): void {
+    $out = writer()->apply(EnvFile::fromString("export B=2 # note\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("export B=x # note\n");
+});
+
+it('keeps an inline comment after a quoted value', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=\"a b\" # note\n"), updatePlan('B', 'c d'));
+
+    expect($out->toString())->toBe("B=\"c d\" # note\n");
+});
+
+it('does not treat a hash inside a quoted value as a comment', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=\"a # b\"\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("B=x\n");
+});
+
+it('replaces a multiline quoted value whole', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=\"l1\nl2\"\nC=3\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\nC=3\n");
+});
+
+it('keeps CRLF line endings on update', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\r\nB=2\r\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\r\nB=x\r\n");
+});
+
+it('keeps a last line without a newline unterminated', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB=2"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x");
+});
+
+it('formats the updated value with formatValue', function (): void {
+    $out = writer()->apply(EnvFile::fromString("B=2\n"), updatePlan('B', 'a#b'));
+
+    expect($out->toString())->toBe("B=\"a#b\"\n")->and($out->get('B'))->toBe('a#b');
+});
+
+it('updates a key written with no equals sign', function (): void {
+    $out = writer()->apply(EnvFile::fromString("A=1\nB\n"), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe("A=1\nB=x\n");
+});
+
+it('keeps an inline comment after an empty value', function (string $line, string $expected): void {
+    $out = writer()->apply(EnvFile::fromString($line), updatePlan('B', 'x'));
+
+    expect($out->toString())->toBe($expected);
+})->with([
+    ['B= # note'."\n", 'B=x # note'."\n"],
+    ['B=  # note'."\n", 'B=x  # note'."\n"],
+    ["B=\t# note\n", "B=x\t# note\n"],
+]);
+
+it('refuses a backup directory that is a link and leaves the file alone', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/public");
+    symlink("$dir/public", "$dir/backups");
+
+    expect(fn () => writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups/"))
+        ->toThrow(RuntimeException::class, 'is a link')
+        ->and(file_get_contents("$dir/.env"))->toBe("OLD=1\n")
+        ->and(scandir("$dir/public"))->toBe(['.', '..']);
+})->skipOnWindows();
+
+it('still backs up when a parent of the backup directory is a link', function (): void {
+    // Envoyer and Deployer link storage/ to a shared folder.
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/shared-storage");
+    symlink("$dir/shared-storage", "$dir/linked-storage");
+
+    $backup = writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/linked-storage/envlens/backups");
+
+    expect(file_get_contents((string) $backup))->toBe("OLD=1\n");
+})->skipOnWindows();
+
+it('locks an existing backup directory to its owner', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups");
+    chmod("$dir/backups", 0755);
+
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=3\n"), "$dir/backups");
+    clearstatcache();
+
+    expect(fileperms("$dir/backups") & 0777)->toBe(0700);
+})->skipOnWindows();
+
+it('keeps the mode of a backup directory that also holds other files', function (): void {
+    // backup_path may point at a folder the app uses; locking it would take the app down.
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/logs");
+    chmod("$dir/logs", 0755);
+    file_put_contents("$dir/logs/laravel.log", '');
+
+    writer()->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/logs");
+    clearstatcache();
+
+    expect(fileperms("$dir/logs") & 0777)->toBe(0755);
+})->skipOnWindows();
+
+it('keeps 10 backups of a file unless keep_backups says otherwise', function (array $options, int $left): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/backups");
+    foreach (range(10, 21) as $day) {
+        touch("$dir/backups/.env.202601{$day}000000", 1_700_000_000);
+    }
+
+    $backup = writer($options)->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups");
+
+    expect(glob("$dir/backups/.env.*"))->toHaveCount($left)
+        ->and(file_get_contents((string) $backup))->toBe("OLD=1\n");
+})->with(['default' => [[], 10], 'three' => [['keep_backups' => 3], 3], 'all' => [['keep_backups' => 0], 13], 'null' => [['keep_backups' => null], 13]]);
+
+it('makes no backup and leaves the old ones when told not to for one write', function (): void {
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "OLD=1\n");
+    mkdir("$dir/backups");
+    touch("$dir/backups/.env.20260101000000");
+    touch("$dir/backups/.env.20260102000000");
+
+    $backup = writer(['keep_backups' => 1])->write("$dir/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups", false);
+
+    expect($backup)->toBeNull()
+        ->and(file_get_contents("$dir/.env"))->toBe("NEW=2\n")
+        ->and(glob("$dir/backups/.env.*"))->toHaveCount(2);
+});
+
+it('keeps the newest backups when many writes fall in one second', function (int $keep): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "V=0\n");
+
+    foreach (range(1, 25) as $n) {
+        writer(['keep_backups' => $keep])->write("$dir/.env", EnvFile::fromString("V={$n}\n"), "$dir/backups");
+    }
+
+    $kept = array_map(fn (string $file): int => (int) substr((string) file_get_contents($file), 2), (array) glob("$dir/backups/.env.*"));
+    sort($kept);
+
+    expect($kept)->toBe(range(25 - $keep, 24));
+})->with([1, 2, 10]);
+
+it('removes no old backup when the file cannot be replaced', function (): void {
+    $dir = fixtureProject('basic');
+    mkdir("$dir/app-env");
+    mkdir("$dir/backups");
+    file_put_contents("$dir/app-env/.env", "OLD=1\n");
+    touch("$dir/backups/.env.20260101000000");
+
+    // The clock is read between the temporary file and the rename: lock the folder there, so only the rename fails.
+    $now = Carbon::create(2026, 10, 27);
+    Carbon::setTestNow(function () use ($dir, $now) {
+        chmod("$dir/app-env", 0500);
+
+        return $now;
+    });
+
+    try {
+        expect(fn () => writer(['keep_backups' => 1])->write("$dir/app-env/.env", EnvFile::fromString("NEW=2\n"), "$dir/backups"))
+            ->toThrow(RuntimeException::class, 'could not replace');
+    } finally {
+        Carbon::setTestNow();
+        chmod("$dir/app-env", 0700);
+    }
+
+    expect(is_file("$dir/backups/.env.20260101000000"))->toBeTrue()
+        ->and(file_get_contents("$dir/app-env/.env"))->toBe("OLD=1\n");
+})->skipOnWindows();

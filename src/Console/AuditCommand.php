@@ -299,9 +299,7 @@ final class AuditCommand extends EnvLensCommand
     private function updateBaseline(AuditReport $report, string $path): int
     {
         if ($this->lens()->guard()->isProduction($this->basePath())) {
-            $this->error('Refusing to update the baseline in production: it belongs in the repository.');
-
-            return 1;
+            return $this->refuseWith('env:audit', 'production', 'Refusing to update the baseline in production: it belongs in the repository.');
         }
 
         $accepted = $this->acceptable($report);

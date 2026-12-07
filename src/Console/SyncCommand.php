@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Touhidurabir\EnvLens\Console;
 
 use Touhidurabir\EnvLens\Console\Concerns\RendersChanges;
+use Touhidurabir\EnvLens\Console\Concerns\ReportsChangesAsJson;
+use Touhidurabir\EnvLens\Mutation\Change;
 use Touhidurabir\EnvLens\Mutation\Plan;
 use Touhidurabir\EnvLens\Scanning\UsageIndex;
 
@@ -15,6 +17,7 @@ use function Termwind\renderUsing;
 final class SyncCommand extends EnvLensCommand
 {
     use RendersChanges;
+    use ReportsChangesAsJson;
 
     protected $signature = 'env:sync
         {source? : Env file to read keys from (default: envlens.files.source)}
@@ -23,28 +26,45 @@ final class SyncCommand extends EnvLensCommand
         {--no-defaults : Do not fill in literal defaults from config}
         {--dry-run : Show the plan without writing}
         {--force : Write in a production environment}
+        {--no-backup : Write without a backup, after a confirmation (needs a person at a terminal)}
+        {--json : Output JSON, never prompt}
         {--path= : Project base path}';
 
     protected $description = 'Add keys missing from the target env file';
 
     protected function perform(): int
     {
+        $this->muteForJson();
+
+        if ($this->refusesNoBackup()) {
+            return $this->refuseNoBackup();
+        }
+
         $withValues = (bool) $this->option('with-values');
         $dryRun = (bool) $this->option('dry-run');
         $force = (bool) $this->option('force');
-        $production = $this->lens()->guard()->isProduction($this->basePath());
-
         $sourceName = $this->stringArgument('source', $this->sourceName());
         $targetName = $this->stringArgument('target', $this->exampleName());
+
+        if (! $this->isEnvFileName($targetName)) {
+            return $this->refuseFileName($targetName);
+        }
+
+        $production = $this->touchesProduction($this->resolve($targetName));
+
+        // Values never leave a production file either; only its key names do.
+        $fromProduction = $this->touchesProduction($this->resolve($sourceName));
+
+        if ($withValues && $fromProduction && ! $production) {
+            return $this->refuseWith('env:sync', 'production', 'Refusing to copy values out of a production env file.');
+        }
 
         $source = $this->envFile($sourceName);
         $target = $this->envFile($targetName, false);
         $targetPath = (string) $target->path();
 
         if (realpath($targetPath) !== false && realpath($targetPath) === realpath((string) $source->path())) {
-            $this->error('Source and target are the same file.');
-
-            return 2;
+            return $this->refuseWith('env:sync', 'same-file', 'Source and target are the same file.', 2);
         }
 
         $live = $this->isLiveEnv($targetPath);
@@ -52,21 +72,15 @@ final class SyncCommand extends EnvLensCommand
         if ($production) {
             // The app's own env file is never written in production, --force or not.
             if ($live && ! $dryRun) {
-                $this->error("Refusing to write to {$targetName} in production. Add the keys by hand, or sync on a non-production machine.");
-
-                return 1;
+                return $this->refuseWith('env:sync', 'production', "Refusing to write to {$targetName} in production.{$this->becauseOf($targetPath)} Only a person should add the keys there: sync on a non-production machine, or run at a terminal: ".$this->setCommandFor('KEY', $targetPath));
             }
 
             if ($withValues) {
-                $this->error('Refusing to copy values in production.');
-
-                return 1;
+                return $this->refuseWith('env:sync', 'production', 'Refusing to copy values in production.'.$this->becauseOf($targetPath));
             }
 
             if (! $dryRun && ! $force) {
-                $this->error('Refusing to write without --force in production.');
-
-                return 1;
+                return $this->refuseWith('env:sync', 'force-required', 'Refusing to write without --force in production.'.$this->becauseOf($targetPath));
             }
         }
 
@@ -79,7 +93,7 @@ final class SyncCommand extends EnvLensCommand
             $this->info("{$targetName} already has every key in {$sourceName}; nothing to add.");
             $this->notTouched($sync->extraKeys($source, $target), $sourceName, $targetName, $index, $live);
 
-            return 0;
+            return $this->syncJson($sourceName, $targetName, $dryRun, null, [], $sync->extraKeys($source, $target), $index);
         }
 
         $sensitivity = $this->lens()->sensitivity();
@@ -87,7 +101,7 @@ final class SyncCommand extends EnvLensCommand
         $interactive = $this->input->isInteractive();
         $copy = [];
 
-        if (! $production) {
+        if (! $production && ! $fromProduction) {
             if ($interactive && ! $dryRun) {
                 if ($safe !== []) {
                     $options = [];
@@ -120,7 +134,7 @@ final class SyncCommand extends EnvLensCommand
         $this->notTouched($sync->extraKeys($source, $target), $sourceName, $targetName, $index, $live);
 
         if ($dryRun) {
-            return 0;
+            return $this->syncJson($sourceName, $targetName, true, null, $plan->adds(), $sync->extraKeys($source, $target), $index);
         }
 
         if ($interactive && ! $this->confirm("Write {$count} ".$this->plural($count, 'key')." to {$targetName}?", true)) {
@@ -129,8 +143,13 @@ final class SyncCommand extends EnvLensCommand
             return 1;
         }
 
-        $writer = $this->lens()->writer();
-        $backup = $writer->write($targetPath, $writer->apply($target, $plan), $this->backupDir());
+        if (! $creates && ! $this->confirmsNoBackup($targetName)) {
+            $this->line('Aborted.');
+
+            return 1;
+        }
+
+        $backup = $this->writeEnv($targetPath, $this->lens()->writer()->apply($target, $plan));
 
         render(<<<HTML
             <div class="mx-2 mt-1">
@@ -148,7 +167,33 @@ final class SyncCommand extends EnvLensCommand
         }
         $this->newLine();
 
-        return 0;
+        return $this->syncJson($sourceName, $targetName, false, $backup ?? '', $plan->adds(), $sync->extraKeys($source, $target), $index);
+    }
+
+    /**
+     * With --json, the result; otherwise just exit 0. $backup: null when nothing was written, '' when written
+     * without a backup.
+     *
+     * @param  list<Change>  $changes
+     * @param  list<string>  $extra
+     */
+    private function syncJson(string $sourceName, string $targetName, bool $dryRun, ?string $backup, array $changes, array $extra, UsageIndex $index): int
+    {
+        if (! $this->wantsJson()) {
+            return 0;
+        }
+
+        $read = array_values(array_filter($extra, static fn (string $k): bool => $index->isUsed($k) || $index->isProtectedByDynamic($k)));
+
+        return $this->json('env:sync', [
+            'source' => $sourceName,
+            'target' => $targetName,
+            'dry_run' => $dryRun,
+            'written' => $backup !== null,
+            'backup' => $backup === null || $backup === '' ? null : $this->relativePath($backup),
+            'changes' => $this->changesJson($changes),
+            'not_touched' => ['read' => $read, 'unread' => array_values(array_diff($extra, $read))],
+        ]);
     }
 
     private function header(string $sourceName, string $targetName, int $count, bool $creates, bool $dryRun): void

@@ -262,3 +262,52 @@ it('still lists target-only keys when there is nothing to add', function () {
     expect(Artisan::output())->toContain('.env.example already has every key in .env; nothing to add.')
         ->toContain('APP_KEY: read by the app but missing from .env; add it with php artisan env:sync .env.example .env.');
 });
+
+/** @return array<string, mixed> */
+function commandJson(string $command, array $arguments): array
+{
+    Artisan::call($command, $arguments + ['--json' => true]);
+
+    return json_decode(Artisan::output(), true);
+}
+
+it('reports the sync plan as JSON without values of secrets', function () {
+    $path = syncProject();
+
+    Artisan::call('env:sync', ['--path' => $path, '--json' => true, '--dry-run' => true]);
+    $output = Artisan::output();
+    $data = json_decode($output, true)['data'];
+    $byKey = array_column($data['changes'], null, 'key');
+
+    expect($data)->toMatchArray(['source' => '.env', 'target' => '.env.example', 'dry_run' => true, 'written' => false, 'backup' => null])
+        ->and($byKey['DB_PORT'])->toBe(['key' => 'DB_PORT', 'action' => 'add', 'reason' => 'config-default', 'value' => '3306', 'sensitive' => false])
+        ->and($byKey['STRIPE_SECRET'])->toMatchArray(['value' => null, 'sensitive' => true])
+        ->and($output)->not->toContain('sk_live_x')->not->toContain('tok_y')
+        ->and(file_get_contents($path.'/.env.example'))->toBe("APP_ENV=local\n");
+});
+
+it('writes with --json and never prompts', function () {
+    $path = syncProject();
+
+    $data = commandJson('env:sync', ['--path' => $path])['data'];
+
+    expect($data['written'])->toBeTrue()->and($data['backup'])->toBeString()
+        ->and(file_get_contents($path.'/.env.example'))->toContain("DB_PORT=3306\n")->not->toContain('hello');
+});
+
+it('lists the keys sync leaves alone in JSON', function () {
+    $path = syncProject("APP_ENV=local\nNOBODY_READS=1\n");
+
+    $data = commandJson('env:sync', ['--path' => $path, '--dry-run' => true])['data'];
+
+    expect($data['not_touched'])->toBe(['read' => [], 'unread' => ['NOBODY_READS']]);
+});
+
+it('reports a production refusal from sync as a JSON error', function () {
+    $this->app['env'] = 'production';
+    $path = syncProject();
+
+    $json = commandJson('env:sync', ['--path' => $path]);
+
+    expect($json['error']['code'])->toBe('force-required');
+});

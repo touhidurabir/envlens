@@ -15,6 +15,8 @@ use Touhidurabir\EnvLens\Console\CompareCommand;
 use Touhidurabir\EnvLens\Console\ExplainCommand;
 use Touhidurabir\EnvLens\Console\GenerateCommand;
 use Touhidurabir\EnvLens\Console\KeysCommand;
+use Touhidurabir\EnvLens\Console\SetCommand;
+use Touhidurabir\EnvLens\Console\SkillCommand;
 use Touhidurabir\EnvLens\Console\SyncCommand;
 use Touhidurabir\EnvLens\Console\ValidateCommand;
 use Touhidurabir\EnvLens\Env\EnvWriter;
@@ -99,7 +101,7 @@ class EnvLensServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([KeysCommand::class, CompareCommand::class, AuditCommand::class, ExplainCommand::class, GenerateCommand::class, SyncCommand::class, CleanupCommand::class, ValidateCommand::class]);
+            $this->commands([KeysCommand::class, CompareCommand::class, AuditCommand::class, ExplainCommand::class, GenerateCommand::class, SyncCommand::class, CleanupCommand::class, ValidateCommand::class, SetCommand::class, SkillCommand::class]);
 
             $this->publishes([
                 __DIR__.'/../config/envlens.php' => config_path('envlens.php'),

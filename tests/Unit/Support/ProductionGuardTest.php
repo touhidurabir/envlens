@@ -62,3 +62,33 @@ it('reads APP_ENV from the configured source file', function () {
     expect((new ProductionGuard($app, ['production'], '.env.prod'))->isProduction($path))->toBeTrue()
         ->and((new ProductionGuard($app, ['production']))->isProduction($path))->toBeFalse();
 });
+
+it('matches patterns the same way everywhere', function (callable $arrange): void {
+    $project = tempProject($arrange($this->app));
+
+    expect((new ProductionGuard($this->app, ['prod*']))->isProduction($project))->toBeTrue();
+})->with([
+    'environment' => [function ($app): string {
+        $app['env'] = 'production';
+
+        return "APP_NAME=x\n";
+    }],
+    'configured' => [function ($app): string {
+        config(['app.env' => 'production']);
+
+        return "APP_NAME=x\n";
+    }],
+    'env file' => [fn ($app): string => "APP_ENV=prod-eu\n"],
+]);
+
+it('counts an env file it may not read as production', function (): void {
+    $project = tempProject("APP_ENV=production\n");
+    chmod($project.'/.env', 0000);
+
+    if (is_readable($project.'/.env')) {
+        $this->markTestSkipped('This user can read every file.');
+    }
+
+    expect((new ProductionGuard($this->app, ['production']))->isProduction($project))->toBeTrue()
+        ->and((new ProductionGuard($this->app, []))->isProduction($project))->toBeFalse();
+});
