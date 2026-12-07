@@ -18,12 +18,7 @@ final class Backups
         $dir = rtrim($dir, '/\\');
         self::prepare($dir);
 
-        $base = $dir.'/'.basename($path).'.'.now()->format('YmdHis');
-        $backup = $base;
-
-        for ($n = 1; file_exists($backup); $n++) {
-            $backup = $base.'-'.$n;
-        }
+        $backup = self::nextPath($path, $dir);
 
         if (! @copy($path, $backup)) {
             throw new RuntimeException("envlens: could not back up [{$path}].");
@@ -33,6 +28,23 @@ final class Backups
         self::prune($backup, config('envlens.write.keep_backups', self::KEEP));
 
         return $backup;
+    }
+
+    /**
+     * Where the next backup of $path goes: `<basename>.<YmdHis>`, or with `-N` after the last one of this second. A
+     * name that pruning freed is not used again, since the newest backup would then look like the oldest.
+     */
+    public static function nextPath(string $path, string $dir): string
+    {
+        $name = basename($path).'.'.now()->format('YmdHis');
+        $last = -1;
+
+        // Ignoring case, because .ENV and .env are one file on some filesystems. Broken links count as taken.
+        foreach (preg_grep('/^'.preg_quote($name, '/').'(-\d+)?$/Di', @scandir($dir) ?: []) ?: [] as $taken) {
+            $last = max($last, (int) substr($taken, strlen($name) + 1));
+        }
+
+        return $dir.'/'.$name.($last < 0 ? '' : '-'.($last + 1));
     }
 
     /**

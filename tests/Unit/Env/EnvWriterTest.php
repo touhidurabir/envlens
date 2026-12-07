@@ -441,3 +441,18 @@ it('makes no backup and leaves the old ones when told not to for one write', fun
         ->and(file_get_contents("$dir/.env"))->toBe("NEW=2\n")
         ->and(glob("$dir/backups/.env.*"))->toHaveCount(2);
 });
+
+it('keeps the newest backups when many writes fall in one second', function (int $keep): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = fixtureProject('basic');
+    file_put_contents("$dir/.env", "V=0\n");
+
+    foreach (range(1, 25) as $n) {
+        writer(['keep_backups' => $keep])->write("$dir/.env", EnvFile::fromString("V={$n}\n"), "$dir/backups");
+    }
+
+    $kept = array_map(fn (string $file): int => (int) substr((string) file_get_contents($file), 2), (array) glob("$dir/backups/.env.*"));
+    sort($kept);
+
+    expect($kept)->toBe(range(25 - $keep, 24));
+})->with([1, 2, 10]);

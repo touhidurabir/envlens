@@ -158,3 +158,21 @@ it('applies envlens.write.keep_backups to copies of other files', function (): v
         ->and(is_file($backup))->toBeTrue()
         ->and(is_file($dir.'/NOTES.md.20260101000000'))->toBeFalse();
 });
+
+it('names a backup after the last one of the same second, never in a gap before it', function (): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = backupsNamed(['NOTES.md.20261027000000-2', 'NOTES.md.20261027000000-11', 'NOTES.md.20261026000000-99', 'OTHER.md.20261027000000-50']);
+    file_put_contents(dirname($dir).'/NOTES.md', 'x');
+
+    expect(basename(Backups::copy(dirname($dir).'/NOTES.md', $dir)))->toBe('NOTES.md.20261027000000-12');
+});
+
+it('never writes a backup through a broken link with its name', function (): void {
+    $this->travelTo('2026-10-27 00:00:00');
+    $dir = backupsNamed([]);
+    file_put_contents(dirname($dir).'/NOTES.md', 'x');
+    symlink(dirname($dir).'/leak.txt', $dir.'/NOTES.md.20261027000000');
+
+    expect(basename(Backups::copy(dirname($dir).'/NOTES.md', $dir)))->toBe('NOTES.md.20261027000000-1')
+        ->and(is_file(dirname($dir).'/leak.txt'))->toBeFalse();
+})->skipOnWindows();
