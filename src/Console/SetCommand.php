@@ -82,14 +82,11 @@ final class SetCommand extends EnvLensCommand
 
         // Before anything prompts: nobody types a secret only to be refused.
         if ($production && ! $this->input->isInteractive()) {
-            $file = ($fileName === $this->sourceName() ? '' : " --file={$fileName}")
-                .($this->stringOption('path') === '' ? '' : " --path={$this->stringOption('path')}");
-
-            return $this->refuse('production', "Refusing to change env files in production without a person at a terminal. Ask the user to run it themselves: php artisan env:set {$key} --force{$file}");
+            return $this->refuse('production', 'Refusing to change env files in production without a person at a terminal.'.$this->becauseOf($path).' Ask the user to run it themselves: '.$this->setCommandFor($key, $path));
         }
 
         if ($production && ! (bool) $this->option('force')) {
-            return $this->refuse('force-required', 'Refusing to change env files in production without --force.');
+            return $this->refuse('force-required', 'Refusing to change env files in production without --force.'.$this->becauseOf($path));
         }
 
         if ($this->refusesNoBackup()) {

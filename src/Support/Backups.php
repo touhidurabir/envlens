@@ -31,12 +31,12 @@ final class Backups
     }
 
     /**
-     * Where the next backup of $path goes: `<basename>.<YmdHis>`, or with `-N` after the last one of this second. A
+     * Where the next backup of $path goes: `<basename>.<YmdHis>` in UTC (local time repeats an hour a year), or with `-N` after the last one of this second. A
      * name that pruning freed is not used again, since the newest backup would then look like the oldest.
      */
     public static function nextPath(string $path, string $dir): string
     {
-        $name = basename($path).'.'.now()->format('YmdHis');
+        $name = basename($path).'.'.now('UTC')->format('YmdHis');
         $last = -1;
 
         // Ignoring case, because .ENV and .env are one file on some filesystems. Longer numbers are not ours.
@@ -139,12 +139,10 @@ final class Backups
     {
         $roots = [public_path()];
 
-        // With --path the project is not the running app: the nearest folder with a public/index.php is.
+        // With --path the project is not the running app. Every one above counts: a web root may hold another.
         for ($project = dirname($dir); $project !== dirname($project); $project = dirname($project)) {
-            if (is_file($project.'/public/index.php')) {
+            if (@is_file($project.'/public/index.php')) {
                 $roots[] = $project.'/public';
-
-                break;
             }
         }
 
@@ -181,7 +179,7 @@ final class Backups
     {
         $rest = '';
 
-        while (($real = realpath($path)) === false && dirname($path) !== $path) {
+        while (($real = @realpath($path)) === false && dirname($path) !== $path) {
             $rest = '/'.basename($path).$rest;
             $path = dirname($path);
         }

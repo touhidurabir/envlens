@@ -56,11 +56,11 @@ final class CleanupCommand extends EnvLensCommand
         if ($production && ! $dryRun) {
             // The app's own env file is never written in production, --force or not.
             if ($live) {
-                return $this->refuseWith('env:cleanup', 'production', "Refusing to remove keys from {$targetName} in production. Only a person should remove them there; or clean up on a non-production machine.");
+                return $this->refuseWith('env:cleanup', 'production', "Refusing to remove keys from {$targetName} in production.{$this->becauseOf($targetPath)} Only a person should remove them there; or clean up on a non-production machine.");
             }
 
             if (! $force) {
-                return $this->refuseWith('env:cleanup', 'force-required', 'Refusing to remove keys without --force in production.');
+                return $this->refuseWith('env:cleanup', 'force-required', 'Refusing to remove keys without --force in production.'.$this->becauseOf($targetPath));
             }
         }
 

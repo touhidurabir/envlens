@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Carbon;
 use Touhidurabir\EnvLens\Support\AgentNotes;
 use Touhidurabir\EnvLens\Support\Backups;
 use Touhidurabir\EnvLens\Support\ClaudeSettings;
@@ -85,7 +86,6 @@ it('accepts the standard storage link', function (): void {
 it('accepts a project that sits in a folder called public', function (): void {
     $dir = fixtureProject('basic');
     mkdir("$dir/public/app/public", 0777, true);
-    file_put_contents("$dir/public/index.php", '<?php');
     file_put_contents("$dir/public/app/public/index.php", '<?php');
     file_put_contents("$dir/public/app/NOTES.md", 'x');
 
@@ -263,3 +263,47 @@ it('never gives two backups the same name, whatever is in the directory', functi
         ->and(array_map(file_get_contents(...), $backups))->toBe(['v1', 'v2', 'v3', 'v4'])
         ->and(preg_grep('/\.\d{14}(-\d+)?$/D', $backups))->toHaveCount(4);
 })->with(['-99999999999999999999999', '-9223372036854775807', '-999999999', '-999999998', '']);
+
+it('refuses a directory in an outer web root that a nested one hides', function (): void {
+    $dir = webProject();
+    app()->usePublicPath(webProject().'/public');
+    mkdir("$dir/public/a/public", 0777, true);
+    touch("$dir/public/a/public/index.php");
+
+    expect(fn () => Backups::copy("$dir/NOTES.md", "$dir/public/a/backups"))->toThrow(RuntimeException::class, 'reached from the web');
+});
+
+it('names backups in UTC, so the order holds when clocks go back', function (): void {
+    config(['app.timezone' => 'Europe/Berlin']);
+    date_default_timezone_set('Europe/Berlin');
+    $dir = backupsNamed([]);
+    file_put_contents(dirname($dir).'/NOTES.md', 'x');
+
+    try {
+        $this->travelTo(Carbon::parse('2026-10-25 00:50:00', 'UTC')->setTimezone('Europe/Berlin'));
+        $first = Backups::copy(dirname($dir).'/NOTES.md', $dir);
+        $this->travelTo(Carbon::parse('2026-10-25 01:10:00', 'UTC')->setTimezone('Europe/Berlin'));
+        $second = Backups::copy(dirname($dir).'/NOTES.md', $dir);
+    } finally {
+        date_default_timezone_set('UTC');
+    }
+
+    expect(basename($first))->toBe('NOTES.md.20261025005000')->and(basename($second))->toBe('NOTES.md.20261025011000');
+});
+
+it('removes old backups once the settings or the skill are written', function (callable $write, string $file, string $contents): void {
+    $dir = fixtureProject('basic');
+    config(['envlens.write.keep_backups' => 1]);
+    @mkdir(dirname("$dir/$file"), 0777, true);
+    mkdir("$dir/backups");
+    file_put_contents("$dir/$file", $contents);
+    touch("$dir/backups/".basename($file).'.20260101000000');
+
+    $write($dir, "$dir/$file");
+
+    expect(glob("$dir/backups/".basename($file).'.*'))->toHaveCount(1)
+        ->and(is_file("$dir/backups/".basename($file).'.20260101000000'))->toBeFalse();
+})->with([
+    'settings' => [fn (string $dir, string $path) => (new ClaudeSettings)->addDenyRules($path, ['Read(./.env)'], "$dir/backups"), '.claude/settings.json', '{}'],
+    'skill' => [fn (string $dir, string $path) => (new SkillInstaller(new Filesystem))->install($dir, 'claude', true, "$dir/backups"), '.claude/skills/envlens/SKILL.md', "---\nname: envlens\n---\nmine\n"],
+]);

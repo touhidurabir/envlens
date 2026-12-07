@@ -408,3 +408,97 @@ it('refuses env:explain --reveal when one of the files it shows is a link to pro
 
     expect($exit)->toBe(1)->and(Artisan::output())->not->toContain('10.0.0.5');
 })->skipOnWindows();
+
+it('finds the production app through a linked folder in it', function () {
+    $production = liveProductionProject();
+    touch($production.'/artisan');
+    $elsewhere = fixtureProject('basic');
+    unlink($elsewhere.'/.env');
+    file_put_contents($elsewhere.'/app.env', "A=1\n");
+    symlink($elsewhere, $production.'/docker');
+
+    Artisan::call('env:sync', ['source' => '.env', 'target' => $production.'/docker/app.env', '--with-values' => true, '--path' => localProject(), '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($elsewhere.'/app.env'))->toBe("A=1\n");
+})->skipOnWindows();
+
+it('finds a production env file above the target without artisan or composer.json', function () {
+    $production = liveProductionProject();
+    mkdir($production.'/docker');
+    file_put_contents($production.'/docker/.env', "APP_NAME=x\n");
+
+    Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'evil', '--path' => $production.'/docker', '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($production.'/docker/.env'))->toBe("APP_NAME=x\n");
+});
+
+it('does not let a nested production-like env file lock the folders below it in a local app', function () {
+    $path = localProject();
+    touch($path.'/artisan');
+    mkdir($path.'/docker/web', 0777, true);
+    file_put_contents($path.'/docker/.env', "APP_ENV=production\n");
+    file_put_contents($path.'/docker/web/.env', "APP_NAME=x\n");
+
+    expect(Artisan::call('env:set', ['key' => 'APP_NAME', 'value' => 'y', '--file' => 'docker/web/.env', '--path' => $path, '--json' => true]))->toBe(0);
+});
+
+it('knows an app by its composer.json too', function () {
+    $www = sharedServer(false);
+    touch($www.'/artisan');
+    touch($www.'/prod/composer.json');
+
+    Artisan::call('env:set', ['key' => 'OLD_UNUSED', 'value' => '2', '--file' => 'prod/.env', '--path' => $www, '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production');
+});
+
+it('does not take a sibling with a longer name for a folder inside --path', function () {
+    $www = sharedServer(false);
+    touch($www.'/dev/artisan');
+    rename($www.'/prod', $www.'/dev-prod');
+
+    Artisan::call('env:sync', ['source' => '.env', 'target' => $www.'/dev-prod/.env', '--path' => $www.'/dev', '--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['code'] ?? null)->toBe('production')
+        ->and(file_get_contents($www.'/dev-prod/.env'))->toBe(PRODUCTION_ENV);
+});
+
+it('names the env file that makes a refusal a production one, when it is not the project\'s own', function (string $command, array $arguments) {
+    $root = liveProductionProject();
+    touch($root.'/composer.json');
+    (new Filesystem)->copyDirectory(localProject(), $root.'/api');
+
+    Artisan::call($command, $arguments + ['--path' => $root.'/api', '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['message'])->toContain('Production because of '.str_replace('\\', '/', $root).'/.env.');
+})->with([
+    ['env:set', ['key' => 'APP_NAME', 'value' => 'y']],
+    ['env:sync', []],
+    ['env:sync', ['source' => '.env.example', 'target' => '.env', '--force' => true]],
+    ['env:generate', ['target' => '.env.new']],
+    ['env:cleanup', ['source' => '.env.example', 'target' => '.env']],
+    ['env:keys', ['--reveal' => true]],
+]);
+
+it('does not name the project\'s own env file', function () {
+    Artisan::call('env:sync', ['--path' => liveProductionProject(), '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['message'])->not->toContain('because of');
+});
+
+it('suggests a command that reaches the refused file', function (string $command, callable $arguments, callable $expected) {
+    $www = sharedServer();
+    rename($www.'/prod', $www.'/my prod');
+    file_put_contents($www.'/my prod/.env.staging', "A=1\n");
+
+    Artisan::call($command, $arguments($www) + ['--force' => true, '--json' => true]);
+
+    expect(json_decode(Artisan::output(), true)['error']['message'])->toContain($expected($www));
+})->with([
+    'env:set, --path' => ['env:set', fn (string $www): array => ['key' => 'A', 'value' => '2', '--file' => '.env.staging', '--path' => $www.'/my prod'],
+        fn (string $www): string => 'php artisan env:set A --force --file=.env.staging --path='.escapeshellarg($www.'/my prod')],
+    'env:sync, elsewhere' => ['env:sync', fn (string $www): array => ['source' => '.env', 'target' => $www.'/my prod/.env', '--path' => $www.'/dev'],
+        fn (string $www): string => 'php artisan env:set KEY --force --path='.escapeshellarg($www.'/my prod')],
+]);

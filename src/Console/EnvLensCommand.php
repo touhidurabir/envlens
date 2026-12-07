@@ -196,6 +196,37 @@ abstract class EnvLensCommand extends Command
         return str_starts_with(str_replace('\\', '/', $folder).'/', $base) && self::isApp($this->basePath());
     }
 
+    /** For a production refusal: names the env file that decided it, unless it is the project's own. */
+    protected function becauseOf(string $path): string
+    {
+        foreach ($this->projectsOf($path) as $project) {
+            $source = $this->resolve($this->sourceName(), $project);
+
+            if ($this->lens()->guard()->isProductionFile($source)) {
+                return $project === $this->basePath() ? '' : ' Production because of '.str_replace('\\', '/', $source).'.';
+            }
+        }
+
+        return $this->isLooseProductionFile($path) ? " Production because of {$path}." : '';
+    }
+
+    /** The env:set command a person can paste to change $key in the env file at $path. */
+    protected function setCommandFor(string $key, string $path): string
+    {
+        $inside = $this->relativePath($path);
+        $project = $this->stringOption('path');
+
+        if ($inside === $path) {
+            [$project, $inside] = [dirname($path), basename($path)];
+        }
+
+        $quote = static fn (string $value): string => preg_match('#^[\w./:\\\\-]+$#D', $value) === 1 ? $value : escapeshellarg($value);
+
+        return "php artisan env:set {$key} --force"
+            .($inside === $this->sourceName() ? '' : ' --file='.$quote($inside))
+            .($project === '' ? '' : ' --path='.$quote($project));
+    }
+
     /**
      * The projects that decide how $path is treated: --path, the running app, every app folder above the file, and
      * the file's own folder unless --path is an app that contains it. So no --path, above or below an app, hides it.
@@ -206,44 +237,60 @@ abstract class EnvLensCommand extends Command
     {
         $projects = [$this->basePath(), base_path()];
 
-        foreach (self::foldersOf($path) as $folder) {
+        foreach (self::placesOf($path) as $place) {
+            $folder = str_replace('\\', '/', realpath(dirname($place)) ?: dirname($place));
+
             // A nested docker/.env is not an app's own; a folder that only holds several apps says nothing about them.
             if (! $this->isInApp($folder)) {
                 $projects[] = $folder;
             }
 
-            do {
-                if (self::isApp($folder)) {
-                    $projects[] = $folder;
-                }
-
-                $child = $folder;
-                $folder = dirname($folder);
-            } while ($folder !== $child);
+            // Also as written: a linked folder in an app leads out of it.
+            array_push($projects, ...$this->appsAbove($folder), ...$this->appsAbove(str_replace('\\', '/', dirname($place))));
         }
 
         return array_values(array_unique($projects));
     }
 
     /**
-     * The folder $path is in and, when it is a link, the folder of every link on the way and of the file it leads
-     * to: an app's .env may be a link to a file elsewhere with another name.
+     * $folder and the folders above it that are apps, or that hold an env file outside the app at --path.
      *
      * @return list<string>
      */
-    private static function foldersOf(string $path): array
+    private function appsAbove(string $folder): array
     {
-        $folders = [dirname(self::canonical($path))];
+        $apps = self::isApp($folder) ? [$folder] : [];
+
+        while (($above = dirname($folder)) !== $folder) {
+            $folder = $above;
+
+            if (self::isApp($folder) || (! $this->isInApp($folder) && @is_file($this->resolve($this->sourceName(), $folder)))) {
+                $apps[] = $folder;
+            }
+        }
+
+        return $apps;
+    }
+
+    /**
+     * $path and, when it is a link, every link on the way and the file it leads to: an app's .env may be a link to a
+     * file elsewhere with another name.
+     *
+     * @return list<string>
+     */
+    private static function placesOf(string $path): array
+    {
+        $path = rtrim($path, '/\\');
+        $places = [self::canonical($path), $path];
 
         // The OS gives up on longer chains too.
         for ($hop = 0; $hop < 40 && is_link($path); $hop++) {
-            $folder = realpath(dirname($path)) ?: dirname($path);
-            $folders[] = $folder;
             $target = (string) readlink($path);
-            $path = UsageScanner::isAbsolute($target) ? $target : $folder.'/'.$target;
+            $path = UsageScanner::isAbsolute($target) ? $target : (realpath(dirname($path)) ?: dirname($path)).'/'.$target;
+            $places[] = $path;
         }
 
-        return array_values(array_unique(array_map(static fn (string $folder): string => str_replace('\\', '/', $folder), $folders)));
+        return $places;
     }
 
     private static function isApp(string $folder): bool
@@ -405,7 +452,7 @@ abstract class EnvLensCommand extends Command
     {
         foreach ($files as $file) {
             if ($this->touchesProduction($this->resolve($file))) {
-                throw ProductionGuardException::refusing($what);
+                throw ProductionGuardException::refusing($what, $this->becauseOf($this->resolve($file)));
             }
         }
     }

@@ -53,7 +53,7 @@ final class GenerateCommand extends EnvLensCommand
         $production = $this->touchesProduction($this->resolve($targetName));
 
         if ($production && $withValues) {
-            return $this->refuseWith('env:generate', 'production', 'Refusing to copy values in production.');
+            return $this->refuseWith('env:generate', 'production', 'Refusing to copy values in production.'.$this->becauseOf($this->resolve($targetName)));
         }
 
         $sourceName = $this->stringOption('source', $this->sourceName());
@@ -79,12 +79,12 @@ final class GenerateCommand extends EnvLensCommand
             }
 
             if ($production) {
-                return $this->refuseWith('env:generate', 'production', "Refusing to write {$targetName} in production.");
+                return $this->refuseWith('env:generate', 'production', "Refusing to write {$targetName} in production.{$this->becauseOf($targetPath)}");
             }
         }
 
         if ($production && ! $dryRun && ! $force) {
-            return $this->refuseWith('env:generate', 'force-required', 'Refusing to generate without --force in production.');
+            return $this->refuseWith('env:generate', 'force-required', 'Refusing to generate without --force in production.'.$this->becauseOf($targetPath));
         }
 
         $index = $this->index();
