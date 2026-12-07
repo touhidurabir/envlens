@@ -6,67 +6,35 @@ All notable changes to `touhidurabir/envlens` are documented here. The format fo
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-05
+## [1.2.0] - 2026-12-07
 
 ### Added
-- `env:set`: set one key losslessly with a backup. Secret values are typed in a hidden prompt or piped with
-  `--stdin`, never passed as an argument; unknown keys need `--new`; production writes need `--force` and a person at
-  a terminal.
+- **Coding agents:** an agent skill and a Laravel Boost guideline, so agents use EnvLens instead of reading `.env`.
+  `env:skill` installs the skill without Boost and offers deny rules for env files.
+- `env:set`: change one key in place, with a backup. Secrets are typed in a hidden prompt or piped with `--stdin`, never
+  passed as an argument. In production it needs `--force` and a person at a terminal.
 - `--json` on `env:sync`, `env:generate` and `env:cleanup`.
-- `--no-backup` on `env:set`, `env:sync`, `env:generate` and `env:cleanup`: write without a backup for one run, after a
-  person at a terminal confirms it.
-- An agent skill and a Laravel Boost guideline (`resources/boost/`).
-- `env:skill`: installs the skill for the coding agents a project uses, without Boost, and offers deny rules for env
-  files where the agent supports them.
-- `env-tracked` and `env-not-ignored`: `env:audit` and `env:audit --ci` fail when git tracks the env file or doesn't
-  ignore it. A file that is listed in `.gitignore` but was committed anyway counts as tracked. Skipped without git or a
-  repository.
-- `example-secret` also checks other env files git tracks (`.env.production`, `.env.backup`, `docker/app.env`), as they
-  are committed rather than as they are on disk.
-- `env:audit --git-history`: reports every sensitive key that had a real-looking value in any version of any env file in
-  git history (all refs, the reflog and merge commits) as `history-secret`, and says whether that value is still the one
-  in `.env`. Warnings only, accepted by the baseline. A shallow clone adds `history-incomplete`; without a repository it
-  exits 2.
-- `example-matches-env` (warning, not with `--ci`): a sensitive key with the same value in `.env` and the example.
-- `secret-in-frontend` (error): a `VITE_*` or `MIX_*` key that is sensitive by name or value, or references a key that
-  is. Copying a key of the same name (`VITE_PUSHER_APP_KEY="${PUSHER_APP_KEY}"`) is allowed unless its value is plainly a
-  secret. **A frontend key that copies a differently named key, such as `VITE_PUSHER_KEY="${PUSHER_APP_KEY}"` or
-  `VITE_STRIPE_PUBLISHABLE_KEY="${STRIPE_KEY}"`, is reported**: add the public key to `sensitive.except`. The globs are in
-  the new `sensitive.frontend` config key.
-- `env-permissions` (warning, not with `--ci`, not on Windows): an env file other users can read or change, or its group
-  can change. `600` and `640` pass.
-- Known secret formats are recognised by value under any key name: PEM private keys, Stripe, GitHub, AWS, Slack, Google,
-  OpenAI, Anthropic, SendGrid, JWTs, and connection strings with `Password=` or `AccountKey=`. Such values are masked,
-  never copied by `env:sync` or `env:generate --with-values`, and reported by `example-secret`. Turn it off with the new
-  `sensitive.detect_values` config key.
-- `ci.allow_files` (default `.env.testing`, `.env.dusk*`, `.env.ci`): committed env files whose values are intended, left
-  out of the tracked-file check and `--git-history`. It applies even when a published config lacks it.
-- `illuminate/process` as a dependency (Laravel apps already have it).
+- `--no-backup` on the write commands, for a person at a terminal.
+- `env:audit` finds env files that git tracks or doesn't ignore, secrets in `VITE_*`/`MIX_*` keys, secrets shared by
+  `.env` and the example, and env files other users can read.
+- `env:audit --git-history`: secrets in any past version of an env file, and whether they are still in use.
+- Secrets in well-known formats (Stripe, GitHub, AWS, private keys, JWTs and more) are recognised under any key name.
+- Config keys: `write.keep_backups`, `sensitive.detect_values`, `sensitive.frontend`, `ci.allow_files`.
 
 ### Changed
-- **Only the newest 10 backups of each file are kept**; older ones are deleted after a write, also with a config
-  published before 1.2. Set the new `write.keep_backups` to `0` to keep them all.
-- With `--json`, a missing env file or `--path`, a production refusal or a failed write is reported as a JSON `error`
-  object (`missing-file`, `missing-path`, `production`, `write-failed`) instead of a text line.
-- A name in `sensitive.keys` is now sensitive even when `sensitive.except` matches it.
-- The default secret names are wider: `*PASSWORD*`, `*PASSWD*` and `*SECRET*` replace their underscore forms, so glued
-  names such as `DBPASSWORD` and `OAUTH_CLIENTSECRET` match. Also new: `APP_PREVIOUS_KEYS`, `*_CONNECTION_STRING`, `*_PAT`
-  and `*_PW`, the exception `*_TOKEN_PREFIX`, and the always-sensitive `VITE_*SECRET*`, `VITE_*PRIVATE*`, `MIX_*SECRET*` and
-  `MIX_*PRIVATE*`. **If you published the config, it keeps its old lists**: add these
-  yourself. `sensitive.detect_values` and `sensitive.frontend` default to on even when a published config lacks them.
-- A value in a known secret format is no longer treated as filler because it contains a word such as `abcdef`. Only
-  `example`, `your`, `placeholder`, `replace` and `change` still mark one as filler (AWS's `AKIA...EXAMPLE`).
-- A connection string is judged by its password: `postgres://postgres:postgres@db` and `Password=password` are filler,
-  a literal password next to a `${DB_HOST}` reference is not. Values of up to 6 digits are filler.
-- New `--ci` errors: `env-tracked`, `env-not-ignored`, `secret-in-frontend`, and `example-secret` in tracked env files.
-  None of them can be accepted by the baseline.
+- **`env:audit --ci` can newly fail** on `env-tracked`, `env-not-ignored`, `secret-in-frontend`, and secrets in other
+  tracked env files. Add public frontend keys to `sensitive.except`.
+- **Only the newest 10 backups of each file are kept.** Set `write.keep_backups` to `0` to keep them all.
+- The default secret names are wider. **A published config keeps its old lists**, so compare it with the new one.
+- A name in `sensitive.keys` is sensitive even when `sensitive.except` matches it.
+- `env:sync`, `env:generate` and `env:cleanup` only write files named like env files (`.env`, `.env.*`, `*.env`).
+- With `--json`, missing files, production refusals and failed writes are a JSON `error` object.
+- Requires `illuminate/process`, which Laravel apps already have.
 
 ### Fixed
-- The production guard can no longer be avoided with `--env`, with a `--path` beside, above or below the app, or with a
-  target path in another project.
-- The backup directory is set back to `0700` when its mode was loosened, and a symlinked one is refused.
-- Nothing is written when the backup directory can be reached from the web, for example because all of `storage/` is
-  linked into `public/`.
+- `--env`, `--path` or a file in another project no longer get around the production guard, which now also covers
+  reading values from a production env file.
+- Backups stay private: the directory is kept at `0700`, and one that is a symlink or reachable through `public/` is refused.
 
 ## [1.1.0] - 2026-11-08
 

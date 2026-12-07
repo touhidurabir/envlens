@@ -18,6 +18,10 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
   - Read: [`env:keys`](#envkeys) · [`env:compare`](#envcompare) · [`env:explain`](#envexplain)
   - Check: [`env:audit`](#envaudit) ([Git checks](#git-checks), [`--git-history`](#--git-history)) · [`env:validate`](#envvalidate)
   - Change: [`env:set`](#envset) · [`env:generate`](#envgenerate) · [`env:sync`](#envsync) · [`env:cleanup`](#envcleanup)
+- [Using EnvLens with AI agents](#using-envlens-with-ai-agents)
+  - [Install the skill](#install-the-skill)
+  - [What agents can and can't do](#what-agents-can-and-cant-do)
+  - [Deny rules](#deny-rules)
 - [CI setup](#ci-setup)
   - [Options](#options)
   - [What fails the pull request check](#what-fails-the-pull-request-check)
@@ -25,12 +29,7 @@ Inspect, compare, audit and safely maintain the `.env` files of a Laravel applic
   - [Validate before you deploy](#validate-before-you-deploy)
 - [Configuration](#configuration)
   - [Required keys](#required-keys)
-- [Safety model](#safety-model)
-- [Using EnvLens with AI agents](#using-envlens-with-ai-agents)
-  - [Install the skill](#install-the-skill)
-  - [What agents can and can't do](#what-agents-can-and-cant-do)
-  - [Deny rules](#deny-rules)
-  - [Output in agent sessions](#output-in-agent-sessions)
+- [Safety model](#safety-model): [Secrets](#secrets) · [Production](#production) · [Writes and backups](#writes-and-backups)
 - [Using the services programmatically](#using-the-services-programmatically)
 - [Testing](#testing)
 - [License](#license)
@@ -42,7 +41,7 @@ code that read them is gone, `env()` calls creep into application code (where th
 and secrets leak into terminals, CI logs and git history. EnvLens reads your `config/` and application code **statically**
 (it never executes them), lines that up against your env files, and tells you what is used, unused, missing or
 risky. Its write commands edit files losslessly and make backups, and every value of a sensitive key is masked in
-output.
+output, which also makes it a safe way for [AI coding agents](#using-envlens-with-ai-agents) to work with your env files.
 
 ## Installation
 
@@ -70,7 +69,8 @@ php artisan env:set APP_URL https://app.test   # change one value, with a backup
 php artisan env:audit --ci        # the check to run on every pull request
 ```
 
-To block pull requests and deploys on these checks, see [CI setup](#ci-setup).
+To block pull requests and deploys on these checks, see [CI setup](#ci-setup). To let a coding agent use EnvLens, run
+`php artisan env:skill`.
 
 ## Commands
 
@@ -297,8 +297,7 @@ Findings, in fix order:
 | `missing-with-default` | info | Absent, but config provides a default (including non-literal defaults). Usually fine. |
 | `stale-baseline` | info (only with `--ci`) | Accepted in the baseline, but no longer reported. |
 
-The audit no longer prints a usage table per config file; `env:keys` and `env:explain KEY` show where each key is
-read. With `--json`, `data` holds `usages`, `findings` (each with `detail` and a `hint` saying how to fix it) and a
+`env:keys` and `env:explain KEY` show where each key is read. With `--json`, `data` holds `usages`, `findings` (each with `detail` and a `hint` saying how to fix it) and a
 `summary` of the counts per severity.
 
 `--fail-on=error|warning|info|none` picks the severity that produces exit code 1 (default `error`).
@@ -308,27 +307,19 @@ findings. See [CI setup](#ci-setup). Inside GitHub Actions, `env:audit` also pri
 
 #### Git checks
 
-When the project is a git repository, `env:audit` (with or without `--ci`) asks git about your env files. It only reads,
-with `git ls-files`, `check-ignore`, `cat-file` and `rev-parse` (plus `log` for `--git-history`), run without a shell. Without git, or outside a repository, these
-checks are skipped.
+In a git repository, `env:audit` (with or without `--ci`) also checks what is committed. It only reads, and skips these
+checks without git.
 
-- **`env-tracked`:** the env file is committed. Run `git rm --cached .env`, add `.env` to `.gitignore`, and rotate every
-  secret it held, because they stay in git history. This is checked first, so a `.env` that's listed in `.gitignore` but
-  was committed anyway is still caught.
+- **`env-tracked`:** the env file is committed, even if `.gitignore` lists it. Run `git rm --cached .env`, ignore it, and
+  rotate every secret it held.
 - **`env-not-ignored`:** nothing is committed yet, but `.env` isn't in `.gitignore`.
-- **Other tracked env files** (`.env.production`, `.env.backup`, `docker/app.env`, but not `vendor/`, `node_modules/` or
-  `*.encrypted`) are read as committed, not as they are on disk, and checked like the example file. Files in
-  `ci.allow_files` (by default `.env.testing`, `.env.dusk*` and `.env.ci`, which teams commit with a test `APP_KEY`)
-  are skipped.
+- **Other tracked env files** (`.env.production`, `docker/app.env`) are checked like the example file, as committed. Files
+  in `ci.allow_files` (`.env.testing`, `.env.dusk*`, `.env.ci`) are skipped.
 
 #### `--git-history`
 
-```bash
-php artisan env:audit --git-history
-```
-
-Looks at every version of every env file in git history and reports each sensitive key that ever had a real-looking
-value, once per file:
+Reports each sensitive key that had a real-looking value in any past version of an env file, on any branch, tag or reflog
+entry. Values are never shown.
 
 ```
    WARN  history-secret (2)
@@ -336,31 +327,13 @@ value, once per file:
   STRIPE_SECRET ...................... .env.example since 8b0e41aa 2025-06-02 · changed since
 ```
 
-- **Where it looks:** every branch and tag, the reflog (so a commit you amended away still counts) and merge commits.
-- **What "still in use" means:** in a normal audit, it compares the committed values with today's `.env`, in memory.
-  "Still in use" means the secret is public and still live: rotate it now. "Changed since" means you should check the old
-  one was revoked.
-- **Values are never shown,** in the terminal or in `--json`.
-- **It only warns.** History can't change without rewriting it, so these findings don't fail `--ci` unless you pass
-  `--fail-on=warning`, and `--update-baseline` can accept them.
-- **It is slower,** so it only runs when you ask for it. Expect a few seconds on a repository with tens of thousands of
-  commits.
-- **Without a repository** it exits 2 rather than passing.
+- **Still in use:** the committed value is still in your `.env`. Rotate it now; deleting the commit isn't enough.
+- **Changed since:** check that the old value was revoked.
+- **It only warns**, unless you pass `--fail-on=warning`. `--update-baseline` can accept these findings.
+- **CI checkouts are shallow**, which gives `history-incomplete`. Set `fetch-depth: 0` on `actions/checkout`.
 
-What it can't see:
-
-- Branches you never fetched, GitHub pull request refs and forks.
-- Objects git has already garbage-collected (GitHub may still have them).
-- Secrets in files that aren't named like env files, in submodules, or behind Git LFS. A dedicated scanner such as
-  gitleaks or trufflehog covers those.
-- Objects a partial clone (`--filter=blob:none`) never downloaded. EnvLens doesn't fetch them; it reports
-  `history-incomplete` with how many versions it couldn't read.
-- Values that count as filler (see [What these checks can't catch](#what-these-checks-cant-catch)), and references more
-  than one level deep in `secret-in-frontend`.
-- A shallow clone's missing history. CI checkouts are shallow by default, which gives `history-incomplete`; set
-  `fetch-depth: 0` on `actions/checkout`.
-
-Deleting a commit doesn't make a pushed secret private again. Rotate it.
+It only looks at files named like env files in the history you have locally. For other files, submodules and Git LFS, use
+a scanner such as gitleaks or trufflehog.
 
 ### `env:explain`
 
@@ -412,9 +385,8 @@ For a key that nothing reads and no env file defines, it says so, suggests simil
 php artisan env:set KEY [value] [--file=] [--new] [--stdin] [--sensitive] [--dry-run] [--no-backup] [--json] [--force] [--path=]
 ```
 
-Sets one key in `.env` (or `--file`). An existing key is changed in place, keeping its `export` prefix and inline
-comment; a new key lands next to keys with the same prefix. Every write makes a backup
-(unless you turn it off, see [Safety model](#safety-model)).
+Sets one key in `.env` (or `--file`), with a backup. An existing key is changed in place, keeping its `export` prefix and
+inline comment; a new key lands next to keys with the same prefix.
 
 ```bash
 php artisan env:set APP_URL https://app.test       # a normal value
@@ -423,23 +395,19 @@ op read "op://vault/stripe" | php artisan env:set STRIPE_SECRET --stdin   # or p
 php artisan env:set REPORTS_BUCKET reports --new   # a key nothing reads yet
 ```
 
-| Check | What happens |
+| Case | What happens |
 |---|---|
-| The key is unknown (not in the file, the example, config or code) | Refused unless `--new`, with close names suggested (`STRIPE_SECRTE` → `STRIPE_SECRET`) |
-| The key is a secret (by name, by its new or current value, or `--sensitive`) | A value on the command line is refused, since it would end up in shell history and logs. Type it at the prompt or use `--stdin`. `""` (empty) is allowed. |
-| `--stdin` gets nothing (the command before the pipe failed) | Refused. To clear a key on purpose, pass `""`. |
-| The value breaks a rule in `env.rules.php` | Refused. A failed check inferred from config only warns. |
-| The key already has a value | In a terminal you confirm `old → new` (secrets: just that it changes). Without a terminal it goes ahead, with a backup. |
+| Unknown key (not in the file, the example, config or code) | Refused unless `--new`, with close names suggested |
+| A secret as an argument (by name, value or `--sensitive`) | Refused: it would end up in shell history. Use the prompt or `--stdin`. `""` clears a key. |
+| `--stdin` gets nothing | Refused, because the command before the pipe probably failed |
+| The value breaks a rule in `env.rules.php` | Refused. A check inferred from config only warns. |
+| The key already has a value | You confirm the change. Without a terminal it goes ahead, with a backup. |
 | A real-looking secret for the example file | Refused: the example is committed |
-| The file isn't named like an env file (`.env`, `.env.*`, `*.env`), has a syntax error, or defines the key twice | Refused |
-| Config is cached | A warning to run `php artisan config:clear` |
 
-After adding a new key in a terminal, it offers the project's other env files that lack it (the example first). The
-example gets an empty value for a secret, and the value only if you say so otherwise; other files ask for their own value.
+After adding a new key in a terminal, it offers to add it to the project's other env files.
 
-**In production** a write needs `--force` and a person at a terminal who confirms the change (default No). A secret
-for the app's own env file is typed twice. With no terminal (an agent, a script, CI) every write is refused, before
-any prompt; `--dry-run` still works.
+**In production** it needs `--force` and a person at a terminal who confirms (default No). Agents, scripts and CI are
+refused; `--dry-run` still works.
 
 ### `env:generate`
 
@@ -770,6 +738,43 @@ With `--json`, `data` holds `values_from`, `rules_file`, `environment`, `strict`
 `rules`, `source`, `based_on`), `checked`, `failures` (each with `key`, `sensitive`, `source`, `rules`, `message`) and a
 `summary`. With `--show-rules-only`, it holds only `rules_file`, `environment` and `rules`.
 
+## Using EnvLens with AI agents
+
+Coding agents read `.env` with plain file tools, which sends your secrets to the model provider, and edit it with `sed`.
+EnvLens gives them a safer way: masked `--json` output to read, and `env:set` to write, with secrets typed by you.
+
+### Install the skill
+
+The skill tells an agent which EnvLens command to use for what, and to leave `.env` itself alone.
+
+- **With [Laravel Boost](https://laravel.com/docs/boost):** run `php artisan boost:install` (or `boost:update`) and pick
+  EnvLens.
+- **Without Boost:** run `php artisan env:skill`. It finds the agents your project uses (Claude Code, Codex, Cursor) and
+  installs the skill for them. It then offers a short note for `CLAUDE.md`/`AGENTS.md` and the [deny rules](#deny-rules).
+  Run it again after upgrading EnvLens; a copy you edited is kept unless `--force`.
+
+### What agents can and can't do
+
+| An agent can | An agent can't |
+|---|---|
+| Read keys, findings and comparisons, with secrets masked | See a secret value through EnvLens |
+| Change a normal value with `env:set` | Pass a secret: it asks you to type it in a separate terminal |
+| Preview any write with `--dry-run --json` | Change a production app's own `.env`, or use `--no-backup` |
+
+### Deny rules
+
+The skill is an instruction, not a sandbox: an agent with a shell can still `cat .env`. In Claude Code, these rules block
+its own file tools. `env:skill` offers to add them to `.claude/settings.json`:
+
+```json
+{ "permissions": { "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./storage/envlens/backups/**)"] } }
+```
+
+### Output in agent sessions
+
+Laravel 13 ships `laravel/pao`, which compacts command output for agents, so EnvLens tables look squashed there. Use
+`--json`, or prefix the command with `PAO_DISABLE=1`.
+
 ## CI setup
 
 There are two checks, because real values only exist in some places:
@@ -966,99 +971,41 @@ optional.
 
 ## Safety model
 
-- **Masking.** Values are masked by default: the first two characters then `••••`, or just `••••` for values of
-  four characters or fewer; empty values show as `(empty)`. `--reveal` shows non-sensitive values only;
-  sensitive values (including connection strings with credentials) are never printed or copied.
-- **Secrets in committed files.** `env:audit` reports a sensitive key with a real-looking value in the example file or any
-  other env file git tracks, on every line, and fails when `.env` itself is tracked or not ignored. `--git-history` does
-  the same for every past version. `env:validate` prints only the failed rule's name for a sensitive key.
-- **Git is only read.** EnvLens runs `git ls-files`, `check-ignore`, `cat-file`, `log` and `rev-parse` as argument lists,
-  with no shell, and never changes the repository. Values from history are compared in memory and never printed.
-- **Production guard.** It trips if the running app's environment **or** `APP_ENV` in the `.env` of the running app, of
-  `--path` or of any app the target file belongs to (a folder above it with `artisan` or `composer.json`) is listed in
-  `production_environments`, so `--env`, `--path` and absolute paths don't get around it.
-  **Put `APP_ENV=production` in the production `.env` itself**: if only the server sets it, whoever runs the command can
-  set it to something else. In production `--reveal` and `--with-values` are refused, and write commands
-  (`sync`, `cleanup`, `generate`) refuse without `--force`; even with `--force` no values are copied and the app's
-  own env file (`files.source`) is never written. `env:set` is the one command that can change it there: only with
-  `--force` and a person confirming in a terminal, never from an agent or a script. `--dry-run` always works.
-- **Secrets stay off the command line.** `env:set` refuses a secret value as an argument, and never says whether a
-  secret already had the value you gave. It only writes env files by name (`.env`, `.env.*`, `*.env`) inside the
-  project that parse cleanly, so it can't be pointed at other files. Text output masks the old value unless a person
-  is at the terminal.
-- **Production needs a person.** "A person at a terminal" means standard input is a real terminal. The app
-  environment (`--env=testing`) and `SHELL_INTERACTIVE` don't count, and `--path`/`--file` can't move the write
-  outside the project or away from the running app's own production check. This stops agents and scripts that run
-  commands the usual way. It is not a sandbox: an agent that runs commands inside a pseudo-terminal (`script`,
-  `tmux`) counts as a terminal, so don't give agents a shell on production servers.
-- **The app's own `.env` is protected everywhere.** `env:generate` never overwrites it (a generated file has no real
-  values), `env:cleanup` never removes a key that config or code reads, and the hints of `env:sync` never suggest
-  deleting keys from it.
-- **Values you would lose are shown first.** `env:cleanup` marks keys whose removal loses a value, and
-  `env:generate` lists what overwriting an existing file throws away before asking.
-- **Lossless writes.** Files are parsed into lines and untouched lines are re-emitted byte for byte (comments,
-  quoting, `export` prefixes, multi-line values, CRLF). File mode and symlinks are preserved.
-- **Backups.** Before modifying a file EnvLens copies it to `storage/envlens/backups/<file>.YmdHis` (a `-N`
-  suffix is added if that name is taken), keeping the file's mode. Change the directory with `write.backup_path`.
-  - **Optional.** `--no-backup` on `env:set`, `env:sync`, `env:generate` and `env:cleanup` skips it for one run. It needs a
-    person at a terminal, who is asked first (default No), even with `--force`; agents, scripts and `--json` are refused.
-    `write.backup` set to `false` turns backups off for every run.
-  - **Private.** The directory is created `0700`, and set back to `0700` on later writes unless it also holds other files.
-    Its own `.gitignore` keeps backups out of git. It must not be a symlink itself; its parents may be.
-  - **Not on the web.** Nothing is written when the directory is in `public/`, or a link directly in `public/` or in
-    `filesystems.links` leads to it. Link only `storage/app/public`, never all of `storage/`. EnvLens can't see a download
-    route or a wrong web root, so for stricter setups use an absolute path outside the project (`/var/backups/my-app`).
-  - **Limited.** The newest 10 backups of each file are kept and older ones deleted, so old secrets don't pile up
-    (`write.keep_backups`; `0` keeps all). Files with the same name count together, such as `.env` and
-    `docker/.env`, or two projects that share a directory.
-- **Write failures.** If a write fails, the command prints the reason and exits 1; the original file is untouched.
+### Secrets
 
-## Using EnvLens with AI agents
+- Values are masked: the first two characters, then `••••`. `--reveal` shows non-sensitive values only. Sensitive values
+  are never printed, and never copied between files.
+- `env:set` never takes a secret as an argument, and never says whether a secret already had the value you gave.
+- EnvLens scans config and code without running them, and only ever reads from git.
 
-Agents such as Claude Code and Codex read `.env` with plain file tools, which sends your secrets to the model
-provider, and edit it with `sed`. EnvLens gives them a better path: masked `--json` output to read, and `env:set` to
-write, with secrets typed by you.
+### Production
 
-### Install the skill
+A command counts as running in production when the app's environment, or `APP_ENV` in the `.env` of the app a file belongs
+to, is listed in `production_environments`. `--env`, `--path` and absolute paths don't change that.
 
-The skill tells an agent which EnvLens command answers which question, and to leave `.env` itself alone.
+- `--reveal` and `--with-values` are refused.
+- `env:sync`, `env:generate` and `env:cleanup` need `--force`, and never write the app's own `.env`.
+- `env:set` needs `--force` and a person at a terminal. `--dry-run` always works.
 
-- **With [Laravel Boost](https://laravel.com/docs/boost):** run `php artisan boost:install` (or `boost:update`) and
-  pick EnvLens. Boost installs the skill and an always-loaded guideline for the agents you use.
-- **Without Boost:** run `php artisan env:skill`. It finds the agents the project uses and writes the skill to
-  `.claude/skills/`, `.agents/skills/` (Codex) or `.cursor/skills/`. Re-run it after upgrading EnvLens; a copy you
-  edited is kept unless `--force`. It then offers, defaulting to No, a short note in `CLAUDE.md`/`AGENTS.md` and the
-  [deny rules](#deny-rules). `--agent=claude|codex|cursor` skips detection.
+**Put `APP_ENV=production` in the production `.env` itself.** If only the server sets it, whoever runs the command can
+change it. The guard prevents mistakes; it isn't a sandbox. An agent in a pseudo-terminal (`tmux`, `script`) counts as a
+person, so don't give agents a shell on production servers.
 
-### What agents can and can't do
+For files of another project, it can't resolve `APP_ENV=${OTHER}`, and a production env file in a plain subfolder of the
+app at `--path` looks like a local `docker/.env`.
 
-| An agent can | An agent can't |
-|---|---|
-| Read keys, findings and comparisons with `--json`, secrets masked | See a secret value through EnvLens |
-| Set a normal value with `env:set KEY value` | Pass a secret on the command line: it asks you to run `php artisan env:set KEY` in a separate terminal |
-| Preview any write with `--dry-run --json` | Change a production app's own `.env`, or any env file there with `env:set` |
+### Writes and backups
 
-Claude Code's `!` prefix has no terminal to type into, so secrets are entered in a separate terminal window.
-
-### Deny rules
-
-The skill is an instruction, not a sandbox: an agent with a shell can still `cat .env`. In Claude Code, deny rules
-block that for its own file tools:
-
-```json
-{ "permissions": { "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./storage/envlens/backups/**)"] } }
-```
-
-The last rule covers EnvLens's backups, which are full copies of your env files. `env:skill` offers to add these
-rules to `.claude/settings.json`. They are a safety net, not a guarantee: a program the
-agent runs (a test runner, a script) can still read the file.
-
-### Output in agent sessions
-
-Laravel 13 apps ship `laravel/pao`, which detects AI agents (Claude Code, Cursor, …) and compacts command output for
-them. That strips the table padding and the ✔/✘ icons, so EnvLens output looks squashed when an agent runs it. Your
-own terminal is unaffected. To see the real output from an agent session, prefix the command with `PAO_DISABLE=1`,
-or use `--json`.
+- Untouched lines are written back byte for byte, including comments, quoting and line endings. If a write fails, the
+  original file is left as it was.
+- `env:generate` never overwrites the app's own `.env`, and `env:cleanup` never removes a key the app reads.
+- Before changing a file, EnvLens copies it to `storage/envlens/backups` in the project or `--path`
+  (`write.backup_path`). The folder is private
+  (`0700`) and ignored by git.
+- The newest 10 backups of each file name are kept (`write.keep_backups`).
+- If the backup folder can be reached through `public/`, nothing is written. Link only `storage/app/public` into `public/`,
+  never all of `storage/`. For stricter setups, use an absolute path outside the project.
+- `--no-backup` skips the backup for one run, after a person at a terminal confirms it. `write.backup` turns backups off.
 
 ## Using the services programmatically
 
