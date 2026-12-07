@@ -96,3 +96,25 @@ it('leaves a production env file to a person, not to an edit by hand', function 
 
     expect(json_decode(Artisan::output(), true)['error']['message'])->toContain('Only a person')->not->toContain('by hand');
 })->with(['env:sync', 'env:cleanup']);
+
+it('reports every production refusal as one JSON document', function (string $command, array $arguments) {
+    $path = fixtureProject('basic');
+    file_put_contents($path.'/.env', "APP_ENV=production\nAPP_NAME=x\n");
+
+    $exit = Artisan::call($command, $arguments + ['--path' => $path, '--json' => true]);
+    $json = json_decode(Artisan::output(), true);
+
+    expect($exit)->toBe(1)
+        ->and($json['command'] ?? null)->toBe($command)
+        ->and($json['error']['code'] ?? null)->toBe('production')
+        ->and($json['error']['message'])->toStartWith('Refusing to');
+})->with([
+    ['env:keys', ['--reveal' => true]],
+    ['env:compare', ['--reveal' => true]],
+    ['env:explain', ['key' => 'APP_NAME', '--reveal' => true]],
+    ['env:audit', ['--ci' => true, '--update-baseline' => true]],
+    ['env:validate', ['--init' => true]],
+    ['env:generate', ['target' => '.env.new', '--with-values' => true]],
+    ['env:sync', ['--with-values' => true]],
+    ['env:set', ['key' => 'APP_NAME', 'value' => 'y']],
+]);

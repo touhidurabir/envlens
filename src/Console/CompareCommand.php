@@ -42,8 +42,8 @@ final class CompareCommand extends EnvLensCommand
         $sourceName = $this->stringArgument('source', $this->sourceName());
         $targetName = $this->stringArgument('target', $this->exampleName());
 
-        if ($reveal && $this->refuseInProduction('reveal values', $sourceName, $targetName)) {
-            return 1;
+        if ($reveal) {
+            $this->refuseInProduction('reveal values', $sourceName, $targetName);
         }
 
         $source = $this->envFile($sourceName);

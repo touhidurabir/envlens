@@ -50,8 +50,8 @@ final class KeysCommand extends EnvLensCommand
 
         $fileName = $this->stringOption('file', $this->sourceName());
 
-        if ($reveal && $this->refuseInProduction('reveal values', $fileName)) {
-            return 1;
+        if ($reveal) {
+            $this->refuseInProduction('reveal values', $fileName);
         }
 
         $withMissing = (bool) $this->option('missing') || $only === 'missing';

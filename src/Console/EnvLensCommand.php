@@ -400,20 +400,14 @@ abstract class EnvLensCommand extends Command
         return $exit;
     }
 
-    /**
-     * Prints the error and returns true when the operation must be refused: one of the env files is a production one.
-     */
-    protected function refuseInProduction(string $what, string ...$files): bool
+    /** @throws ProductionGuardException when one of the env files is a production one; handle() reports it. */
+    protected function refuseInProduction(string $what, string ...$files): void
     {
         foreach ($files as $file) {
             if ($this->touchesProduction($this->resolve($file))) {
-                $this->error(ProductionGuardException::refusing($what)->getMessage());
-
-                return true;
+                throw ProductionGuardException::refusing($what);
             }
         }
-
-        return false;
     }
 
     protected function stringOption(string $name, string $default = ''): string

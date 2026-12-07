@@ -32,8 +32,8 @@ final class ExplainCommand extends EnvLensCommand
         $reveal = (bool) $this->option('reveal');
         $files = $this->files();
 
-        if ($reveal && $this->refuseInProduction('reveal values', ...array_keys($files))) {
-            return 1;
+        if ($reveal) {
+            $this->refuseInProduction('reveal values', ...array_keys($files));
         }
 
         $index = $this->index();

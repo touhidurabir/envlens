@@ -255,9 +255,7 @@ final class ValidateCommand extends EnvLensCommand
         }
 
         if (! $dryRun && $this->lens()->guard()->isProduction($this->basePath())) {
-            $this->error("Refusing to write {$name} in production: it belongs in the repository.");
-
-            return 1;
+            return $this->refuseWith('env:validate', 'production', "Refusing to write {$name} in production: it belongs in the repository.");
         }
 
         if (! $this->index(false)->hasConfigUsages()) {
